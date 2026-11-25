@@ -11,7 +11,7 @@ import math
 # 窗口默认宽度（窄一点，贴边时不挡牌桌）
 DEFAULT_WIDTH = 260
 # 右窗（牌库剩余）更窄：只放费用/名称/抽取率三样，少挡牌桌
-DECK_WIDTH = 220
+DECK_WIDTH = 190
 # 改了布局参数就 +1：老配置文件里的宽度/字号会被忽略，位置照旧保留
 LAYOUT_VERSION = 10
 
