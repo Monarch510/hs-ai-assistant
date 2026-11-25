@@ -39,8 +39,8 @@ from .ui_widgets import Widgets
 from .ui_text import _fmt_weight, _weight_summary, hud_row  # noqa: F401
 from .ui_theme import (  # noqa: F401
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, COLLAPSED_H, DEFAULT_COLLAPSED,
-    DEFAULT_FONT_SIZE, DEFAULT_WIDTH, DECK_VISIBLE_ROWS, FONT, FONT_MAX, FONT_MIN,
-    GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MUTED, PANEL, RED, RED_HI, TEXT,
+    DEFAULT_FONT_SIZE, DEFAULT_WIDTH, DECK_VISIBLE_ROWS, DECK_WIDTH, FONT, FONT_MAX,
+    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MUTED, PANEL, RED, RED_HI, TEXT,
     TEXT_SOFT, WEIGHT_REASON_WORDS, WEIGHT_TOP_N, YELLOW, mix_color, pulse,
 )
 from .ui_state import _as_float, _as_int, _as_set, _load_state, _save_state  # noqa: F401
@@ -68,6 +68,8 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
                           if same_layout else DEFAULT_FONT_SIZE)
         self.pos = (_as_int(saved.get("x", 40), 40), _as_int(saved.get("y", 60), 60))
         self.width = _as_int(saved.get("w", DEFAULT_WIDTH), DEFAULT_WIDTH, 120) if same_layout else DEFAULT_WIDTH
+        # 右窗固定比左窗窄，不进 window.json：行内只放费用/名称/抽取率，够用
+        self.deck_width = DECK_WIDTH
         # 两窗各自记住摆位：布局版本变了就回到默认，位置各自独立，互不牵连
         # 左窗(其他信息)=root x40，右窗(牌库剩余)=Toplevel；对手预判已并进左窗的对战信息
         self._deck_pos = (_as_int(saved.get("right_x", 580), 580),
@@ -325,7 +327,8 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         win = self._pane_win(key)
         try:
             sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
-            x = max(-self.width + 60, min(event.x_root - self._drag_dx, sw - 60))
+            pane_width = self.width if key == "left" else self.deck_width
+            x = max(-pane_width + 60, min(event.x_root - self._drag_dx, sw - 60))
             y = max(-10, min(event.y_root - self._drag_dy, sh - COLLAPSED_H))
             if key == "left":
                 self.pos = (x, y)      # 拖动过程中同步位置，避免下一次刷新把窗口弹回去
@@ -366,9 +369,9 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             if y + h > screen_h - 6:
                 y = max(0, screen_h - 6 - h)
             # 与左窗同款节流：尺寸没变就不重排，避免每帧都让 Tk 重新布局
-            geom = (self.width, h, x, y)
+            geom = (self.deck_width, h, x, y)
             if geom != getattr(self, "_last_pane_geom", None):
-                win.geometry(f"{self.width}x{h}+{x}+{y}")
+                win.geometry(f"{self.deck_width}x{h}+{x}+{y}")
                 self._last_pane_geom = geom
         except tk.TclError:
             pass

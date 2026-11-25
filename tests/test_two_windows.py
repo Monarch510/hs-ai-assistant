@@ -62,6 +62,14 @@ class PaneStructureTest(_Case):
     def test_pane_has_its_own_body(self) -> None:
         self.assertIsNot(self.ov._panes["deck"]["body"], self.ov.body)
 
+    def test_deck_pane_is_narrower_than_left(self) -> None:
+        # 右窗只放费用/名称/抽取率，整体比左窗窄，少挡牌桌
+        self.assertLess(self.ov.deck_width, self.ov.width)
+        # 断言几何宽度用 deck_width：替身/真 Tk 下 winfo_width 抓不到未映射窗的实时值，
+        # 直接看 _fit_pane 落下的几何状态更稳。
+        self.ov._fit_pane("deck")
+        self.assertEqual(self.ov._last_pane_geom[0], self.ov.deck_width)
+
 
 class DragTest(_Case):
     def _drag(self, key: str, to_x: int, to_y: int) -> None:

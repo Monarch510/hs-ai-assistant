@@ -398,7 +398,7 @@ class Renderer:
                      font=(FONT, self.font_size - 2)).pack(side="right", padx=(0, 2))
             name_lbl = tk.Label(line, text=f"{c.get('name', '?')} ×{count}",
                                 bg=PANEL, fg=TEXT_SOFT, font=(FONT, self.font_size + 1),
-                                anchor="w", justify="left", wraplength=self.width - 70)
+                                anchor="w", justify="left", wraplength=self.deck_width - 70)
             name_lbl.pack(side="left", fill="x", expand=True)
             # 悬停详情：Enter 延时弹、Leave 收起。整棵子树都要绑（Enter 不冒泡），
             # 延时长一点免得鼠标划过就闪一下。
