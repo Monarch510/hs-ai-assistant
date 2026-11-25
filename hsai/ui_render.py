@@ -88,16 +88,31 @@ class Renderer:
         self._maybe_effects(snap)
         self._drain_ai_results()
         self._maybe_ai(snap, getattr(self, "_last_state", None))
-        # 两窗各自清空：牌库画在卫星窗的 body 里，不清会越堆越多
-        bodies = [self.body]
-        if getattr(self, "_panes", None):
-            bodies.extend(p["body"] for p in self._panes.values())
-        for body in bodies:
-            for child in body.winfo_children():
+        panes = getattr(self, "_panes", None)
+        deck_data = snap.get("deck") or {}
+        deck_sig = self._deck_sig(deck_data)
+        rebuild_deck = deck_sig != getattr(self, "_deck_render_sig", None)
+        self._deck_render_sig = deck_sig
+
+        # 左窗每次都重画（局面确实变了）；右窗只在牌库真变时重建，
+        # 否则出一张牌就把整棵牌库控件 destroy 一遍，右窗白白闪一下
+        for child in self.body.winfo_children():
+            child.destroy()
+        if panes and rebuild_deck:
+            for child in panes["deck"]["body"].winfo_children():
                 child.destroy()
-        # 控件全换了：旧动效目标已失效，等各分区重建时重新登记
+        # 左窗控件换了，动效目标跟着失效；右窗没重建的话，它的动效目标还有效，留着
         if hasattr(self, "_fx_targets"):
-            self._fx_targets = []
+            deck_win = panes["deck"]["win"] if panes else None
+            kept = []
+            for target in self._fx_targets:
+                try:
+                    top = target[0].winfo_toplevel()
+                except Exception:
+                    continue
+                if top is deck_win and not rebuild_deck:
+                    kept.append(target)
+            self._fx_targets = kept
 
         phase = snap.get("phase")
         turn = snap.get("turn") or 0
@@ -171,8 +186,9 @@ class Renderer:
                          font=(FONT, self.font_size - 2), anchor="w", justify="left",
                          wraplength=self.width - 46).pack(fill="x", pady=(2, 0))
 
-        # 牌库画到右窗：独立拖动
-        self._render_in_pane("deck", self._render_deck, snap.get("deck") or {})
+        # 牌库画到右窗：独立拖动。牌库没变就别动右窗控件，出牌时不闪
+        if rebuild_deck or not panes:
+            self._render_in_pane("deck", self._render_deck, snap.get("deck") or {})
 
         # 以下都是「参考性」信息，默认折叠，靠后放，别挤掉要动手的块
         self._render_tag_weights(snap.get("tag_weights"))
@@ -340,6 +356,17 @@ class Renderer:
             fn(data)
         finally:
             self.body = original
+
+    def _deck_sig(self, deck: dict[str, Any]) -> tuple:
+        """牌库窗真正画出来的东西：张数、组成、动态宽度、字号、折叠状态。"""
+        return (
+            deck.get("left"),
+            tuple((c.get("id"), c.get("count"), c.get("name"), c.get("cost"))
+                  for c in (deck.get("cards") or [])),
+            self.deck_width,
+            self.font_size,
+            "牌库剩余" in self._collapsed,
+        )
 
     def _render_deck(self, deck: dict[str, Any]) -> None:
         """牌库剩余：标题只写张数，明细从高费到低费列名字/数量/抽取率，滚轮翻页。"""

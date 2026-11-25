@@ -628,12 +628,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             snap.get("phase"), snap.get("turn"), snap.get("is_our_turn"),
             snap.get("end_turn_seq"), snap.get("turn_ending"),
             pred.get("name"), round(float(pred.get("confidence") or 0), 2),
-            round(float(pred.get("aoe_risk") or 0), 2),
-            round(float(pred.get("removal_risk") or 0), 2),
-            tuple(c.get("name") for c in (pred.get("likely_hand") or [])[:2]),
-            tuple((c.get("name"), round(float(c.get("confidence") or 0), 2))
-                  for c in (pred.get("candidates") or [])[:3]),
-            tuple(pred.get("evidence") or [])[:2],
+            # 风险/候选/证据/关键牌这些字段界面根本不画，抖动会白白触发整窗重绘
             tuple(line.get("title") for line in (adv.get("lines") or [])),
             adv.get("lethal"),
             snap.get("warning"),
@@ -647,7 +642,6 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             (snap.get("opp") or {}).get("health"),
             (snap.get("deck") or {}).get("left"),
             tuple((c.get("id"), c.get("count")) for c in ((snap.get("deck") or {}).get("cards") or [])),
-            tuple(c.get("name") for c in ((snap.get("deck") or {}).get("key_cards") or [])),
             # SECRET 区三类：任务进度、奥秘数变化都要触发重绘，否则面板停在旧值
             tuple(
                 (len(s.get("secrets") or []),

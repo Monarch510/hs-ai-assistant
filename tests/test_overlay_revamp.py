@@ -230,6 +230,61 @@ class DeckContextTest(_Case):
         self.assertEqual(base, self.ov._signature(snap),
                          "feed 只是内部事件流，不渲染，不该触发整窗重绘")
 
+    def test_signature_ignores_unrendered_prediction_noise(self) -> None:
+        snap = self._deck_snap(6)
+        base = self.ov._signature(snap)
+        snap["prediction"].update({
+            "aoe_risk": 0.9, "removal_risk": 0.8,
+            "likely_hand": [{"name": "猜的牌"}],
+            "candidates": [{"name": "另一套", "confidence": 0.4}],
+            "evidence": ["某条证据"],
+        })
+        snap["deck"]["key_cards"] = [{"id": "K", "name": "关键牌"}]
+        self.assertEqual(base, self.ov._signature(snap),
+                         "这些字段界面根本不画，抖动不该触发整窗重绘")
+
+    def test_signature_still_tracks_rendered_prediction(self) -> None:
+        snap = self._deck_snap(6)
+        base = self.ov._signature(snap)
+        snap["prediction"]["confidence"] = 0.3
+        self.assertNotEqual(base, self.ov._signature(snap),
+                            "对手预判的名字/置信度是画出来的，变了得重绘")
+
+
+class IncrementalRenderTest(_Case):
+    def test_deck_pane_survives_play_that_only_changes_left_side(self) -> None:
+        snap = self._deck_snap(12)
+        self.ov._collapsed.discard("牌库剩余")
+        self.ov._render(snap)
+        deck_body = self.ov._panes["deck"]["body"]
+        before = list(_walk(deck_body))
+        self.assertTrue(before, "先得有牌库控件")
+
+        # 出牌只动左窗的 mana / 手牌，牌库内容原封不动
+        played = copy.deepcopy(snap)
+        played["our"]["mana"] = 3
+        self.ov._render(played)
+
+        after = list(_walk(deck_body))
+        self.assertEqual(len(before), len(after))
+        for old, new in zip(before, after):
+            self.assertIs(old, new, "牌库没变就别销毁重建，否则每出一张牌右窗都闪一下")
+
+    def test_deck_pane_rebuilds_when_cards_change(self) -> None:
+        snap = self._deck_snap(12)
+        self.ov._collapsed.discard("牌库剩余")
+        self.ov._render(snap)
+        deck_body = self.ov._panes["deck"]["body"]
+        before = list(_walk(deck_body))
+
+        changed = copy.deepcopy(snap)
+        changed["deck"]["cards"][0] = {"id": "Z", "name": "换掉的牌", "cost": 3, "count": 1}
+        self.ov._render(changed)
+
+        after = list(_walk(deck_body))
+        self.assertTrue(after)
+        self.assertIsNot(before[0], after[0], "牌库真变了还是得重画，不能一直留着旧控件")
+
 
 class RenderOrderTest(_Case):
     def test_info_above_advice_and_deck(self) -> None:
