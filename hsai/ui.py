@@ -368,9 +368,10 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             screen_h = win.winfo_screenheight()
             if y + h > screen_h - 6:
                 y = max(0, screen_h - 6 - h)
-            # 与左窗同款节流：尺寸没变就不重排，避免每帧都让 Tk 重新布局
+            # 与左窗同款节流：尺寸没变、或只是几像素高度抖动就不重排
             geom = (self.deck_width, h, x, y)
-            if geom != getattr(self, "_last_pane_geom", None):
+            last = getattr(self, "_last_pane_geom", None)
+            if geom != last and not self._stable_geom(geom, last):
                 win.geometry(f"{self.deck_width}x{h}+{x}+{y}")
                 self._last_pane_geom = geom
         except tk.TclError:

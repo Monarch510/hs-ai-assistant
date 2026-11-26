@@ -13,7 +13,7 @@ from .cards import CLASS_CN, MECHANIC_CN, RARITY_CN, TYPE_CN, Card
 from .state_types import _clean_text
 from .ui_text import _weight_summary, hud_row
 from .ui_theme import (
-    ADVICE_VISIBLE_ROWS, BLUE, DECK_VISIBLE_ROWS, FONT, GOLD,
+    ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, DECK_VISIBLE_ROWS, FONT, GOLD,
     GREEN, MUTED, PANEL, RED, RED_HI, TEXT, TEXT_SOFT, YELLOW,
 )
 
@@ -65,6 +65,77 @@ class Renderer:
         for child in widget.winfo_children():
             self._bind_wheel_tree(child, handler)
 
+    @staticmethod
+    def _widget_alive(widget) -> bool:
+        """控件还在不在：替身看 _alive，真 Tk 问 winfo_exists。"""
+        if widget is None:
+            return False
+        if hasattr(widget, "_alive"):
+            return bool(widget._alive)
+        try:
+            return bool(widget.winfo_exists())
+        except Exception:
+            return False
+
+    @staticmethod
+    def _prediction_text(pred: dict[str, Any]) -> tuple[str, str]:
+        """预判那行的文字与颜色，给常驻 Label 和旧入口共用。"""
+        name = pred.get("name") or "未知"
+        conf = float(pred.get("confidence") or 0)
+        unknown = name in ("未知卡组", "未知") or conf <= 0
+        shown = "未识别（可能是新卡组）" if unknown else name
+        text = f"对手预判 · {shown}" if unknown else f"对手预判 · {shown} {conf:.0%}"
+        tone = MUTED if unknown else (GOLD if conf >= 0.6 else TEXT_SOFT)
+        return text, tone
+
+    def _build_battle_box(self) -> None:
+        """对战信息做成常驻容器：出牌时只改文字，不 destroy 重建，减少闪烁。"""
+        box = tk.Frame(self.body, bg=BG)
+        card = tk.Frame(box, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+        card.pack(fill="x")
+        head = tk.Frame(card, bg=PANEL)
+        head.pack(fill="x", padx=9, pady=(7, 0))
+        mark = tk.Label(head, text="▾ 对战信息", bg=PANEL, fg=GOLD,
+                        cursor="hand2", font=(FONT, self.font_size - 1, "bold"), anchor="w")
+        mark.pack(side="left")
+        mark.bind("<Button-1>", lambda _e: self._toggle_section("对战信息"))
+        if hasattr(self, "_fx_targets"):
+            self._fx_targets.append((mark, "glow"))
+        inner = tk.Frame(card, bg=PANEL)
+        self._hud_opp = tk.Label(inner, bg=PANEL, fg=TEXT, font=(FONT, self.font_size - 1),
+                                 anchor="w", justify="left", wraplength=self.width - 46)
+        self._hud_our = tk.Label(inner, bg=PANEL, fg=TEXT_SOFT, font=(FONT, self.font_size - 1),
+                                 anchor="w", justify="left", wraplength=self.width - 46)
+        self._pred_label = tk.Label(inner, bg=PANEL, fg=MUTED, font=(FONT, self.font_size - 1),
+                                    anchor="w", justify="left", wraplength=self.width - 46)
+        self._battle_box, self._battle_inner, self._battle_mark = box, inner, mark
+
+    def _render_battle_info(self, snap: dict[str, Any]) -> None:
+        """对战信息两行 + 预判一行：常驻控件原地更新文字。"""
+        if not self._widget_alive(getattr(self, "_battle_box", None)):
+            self._build_battle_box()
+        opp, our = snap.get("opp") or {}, snap.get("our") or {}
+        self._hud_opp.config(text=hud_row(opp, "对手"), wraplength=self.width - 46)
+        self._hud_our.config(text=hud_row(our, "我方"), wraplength=self.width - 46)
+        pred = snap.get("prediction") or {}
+        folded = "对战信息" in (getattr(self, "_collapsed", ()) or ())
+        self._battle_mark.config(text=("▸ " if folded else "▾ ") + "对战信息")
+
+        # 先 forget 再 pack，把常驻容器挪到本帧的正确位置（留牌建议之后、建议卡之前）。
+        self._battle_box.pack_forget()
+        self._battle_box.pack(fill="x", pady=(6, 0))
+        self._battle_inner.pack_forget()
+        if not folded:
+            self._battle_inner.pack(fill="x", padx=9, pady=(4, 7))
+            self._hud_opp.pack(fill="x", pady=1)
+            self._hud_our.pack(fill="x", pady=1)
+            if pred:
+                text, tone = self._prediction_text(pred)
+                self._pred_label.config(text=text, fg=tone, wraplength=self.width - 46)
+                self._pred_label.pack(fill="x", pady=(2, 0))
+            else:
+                self._pred_label.pack_forget()
+
     def _render(self, snap: dict[str, Any]) -> None:
         self._cur_turn = int(snap.get("turn") or 0)
 
@@ -95,22 +166,29 @@ class Renderer:
         self._deck_render_sig = deck_sig
 
         # 左窗每次都重画（局面确实变了）；右窗只在牌库真变时重建，
-        # 否则出一张牌就把整棵牌库控件 destroy 一遍，右窗白白闪一下
+        # 否则出一张牌就把整棵牌库控件 destroy 一遍，右窗白白闪一下。
+        # 对战信息是常驻控件，只 forget 位置，等下原地更新文字，不 destroy。
+        battle_box = getattr(self, "_battle_box", None)
         for child in self.body.winfo_children():
-            child.destroy()
+            if battle_box is not None and child is battle_box:
+                child.pack_forget()
+            else:
+                child.destroy()
         if panes and rebuild_deck:
             for child in panes["deck"]["body"].winfo_children():
                 child.destroy()
         # 左窗控件换了，动效目标跟着失效；右窗没重建的话，它的动效目标还有效，留着
         if hasattr(self, "_fx_targets"):
             deck_win = panes["deck"]["win"] if panes else None
+            battle_mark = getattr(self, "_battle_mark", None)
             kept = []
             for target in self._fx_targets:
                 try:
                     top = target[0].winfo_toplevel()
                 except Exception:
                     continue
-                if top is deck_win and not rebuild_deck:
+                # 右窗没重建的目标还有效；对战信息标题是常驻控件，也留着继续发光。
+                if (top is deck_win and not rebuild_deck) or target[0] is battle_mark:
                     kept.append(target)
             self._fx_targets = kept
 
@@ -150,15 +228,9 @@ class Renderer:
         if turn_ending:
             self._strip("回合已结束", fg=MUTED, bg=PANEL)
 
-        # 先看局面再决定怎么打：对战信息放到建议卡上方，别让建议盖住血量/牌库
-        inner_b = self._section("对战信息")
-        for side, label in ((snap.get("opp") or {}, "对手"), (snap.get("our") or {}, "我方")):
-            tk.Label(inner_b, text=hud_row(side, label), bg=PANEL,
-                     fg=TEXT if label == "对手" else TEXT_SOFT,
-                     font=(FONT, self.font_size - 1), anchor="w", justify="left",
-                     wraplength=self.width - 46).pack(fill="x", pady=1)
-        # 对手预判并入对战信息：一行带过，不再单开一扇窗
-        self._render_prediction(snap.get("prediction") or {}, inner_b)
+        # 先看局面再决定怎么打：对战信息放到建议卡上方，别让建议盖住血量/牌库。
+        # 这块每次出牌都会变，做成常驻控件只改文字，不跟着 body 一起 destroy。
+        self._render_battle_info(snap)
 
         # AI 路线 / 发现抉择 / 引擎建议本来是三张卡，合成一张「本回合建议」
         self._render_advice_card(advice)
@@ -580,13 +652,7 @@ class Renderer:
         """对手预判精简成一行，并进对战信息；不再单开一扇窗。"""
         if not pred:
             return
-        name = pred.get("name") or "未知"
-        conf = float(pred.get("confidence") or 0)
-        unknown = name in ("未知卡组", "未知") or conf <= 0
-        shown = "未识别（可能是新卡组）" if unknown else name
-        # 保留「对手预判 · 名字 置信度」文案：折叠/截图里一眼看得出识别结果
-        text = f"对手预判 · {shown}" if unknown else f"对手预判 · {shown} {conf:.0%}"
-        tone = MUTED if unknown else (GOLD if conf >= 0.6 else TEXT_SOFT)
+        text, tone = self._prediction_text(pred)
         tk.Label(parent or self.body, text=text, bg=PANEL, fg=tone,
                  font=(FONT, self.font_size - 1), anchor="w", justify="left",
                  wraplength=self.width - 46).pack(fill="x", pady=(2, 0))

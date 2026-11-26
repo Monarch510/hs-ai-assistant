@@ -9,8 +9,23 @@ from .ui_theme import (
     BG, BORDER, COLLAPSED_H, FONT, GOLD, MUTED, PANEL, YELLOW,
 )
 
+GEOM_H_TOL = 4   # 高度抖动小于这个数就当没变，别让窗口一帧一帧地跳
+
 class Widgets:
     """区块/分隔线/折叠/几何。Overlay 继承它。"""
+
+    @staticmethod
+    def _stable_geom(geom: tuple[int, int, int, int], last, tol: int = GEOM_H_TOL) -> bool:
+        """宽和位置不变、高度只是小幅抖动时，认为几何稳定。
+
+        高度留死区：内容差几像素就重设 geometry，窗口看着像在跳。
+        稳定时不更新 last，抖动就不会一点点累积成真 resize。
+        """
+        if last is None:
+            return False
+        w, h, x, y = geom
+        lw, lh, lx, ly = last
+        return w == lw and x == lx and y == ly and abs(h - lh) <= tol
 
     def _toggle_section(self, title: str) -> None:
         """点标题折叠/展开；状态存 window.json，重开窗口还记得。"""
@@ -165,10 +180,12 @@ class Widgets:
             screen_h = self.root.winfo_screenheight()
             if y + h > screen_h - 6:
                 y = max(0, screen_h - 6 - h)
-            # 尺寸没变就别动 geometry：重复设同尺寸会让 Tk 每次都重排一遍，
-            # 窗口在人眼看来就是「闪一下」。拖动/收展开时尺寸变了，这里照常更新。
+            # 尺寸没变、或只是几像素高度抖动就别动 geometry：重复设会让 Tk
+            # 每次都重排一遍，窗口在人眼看来就是「闪一下」。拖动/收展开时
+            # 位置或宽度变了，这里照常更新。
             geom = (self.width, h, x, y)
-            if geom != getattr(self, "_last_root_geom", None):
+            last = getattr(self, "_last_root_geom", None)
+            if geom != last and not self._stable_geom(geom, last):
                 self.root.geometry(f"{self.width}x{h}+{x}+{y}")
                 self._last_root_geom = geom
         except tk.TclError:

@@ -495,5 +495,70 @@ class AdviceScrollTest(_Case):
         self.assertLess(self.ov._advice_scroll, len(self.ov._advice_rows))
 
 
+class RebuildPerceptionTest(_Case):
+    """出牌重绘时：窗口不因几像素高度抖动而跳，对战信息控件复用不闪。"""
+
+    @staticmethod
+    def _alive(widget) -> bool:
+        return bool(getattr(widget, "_alive", True))
+
+    def _apply_at_height(self, h: int) -> tuple[int, int, int, int]:
+        """把 panel 请求高度固定成 h 再量一次几何，返回落定的 geom。"""
+        ov = self.ov
+        ov.collapsed = False
+        with mock.patch.object(ov.panel, "winfo_reqheight", return_value=h):
+            ov._apply_geometry()
+        return ov._last_root_geom
+
+    def test_small_height_wobble_keeps_window_still(self) -> None:
+        ov = self.ov
+        ov._last_root_geom = None
+        base = self._apply_at_height(200)
+        self.assertEqual(base[1], 202)
+        wobble = self._apply_at_height(203)   # +3，容差内
+        self.assertEqual(wobble, base, "内容高度小幅抖动不该重排窗口")
+
+    def test_large_height_change_still_resizes(self) -> None:
+        ov = self.ov
+        ov._last_root_geom = None
+        self._apply_at_height(200)
+        grown = self._apply_at_height(240)    # +40，超出容差
+        self.assertEqual(grown[1], 242, "真长高了还是得跟着长")
+
+    def test_battle_info_labels_survive_play(self) -> None:
+        ov = self.ov
+        snap = self._deck_snap()
+        ov._render(snap)
+        opp_label, our_label, pred_label = ov._hud_opp, ov._hud_our, ov._pred_label
+        played = copy.deepcopy(snap)
+        played["our"]["mana"] = 3       # 出牌只动左窗数值，对战信息文字要原地更新
+        ov._render(played)
+        self.assertIs(ov._hud_opp, opp_label, "对战信息标签要复用，别每次 destroy 重建")
+        self.assertIs(ov._hud_our, our_label)
+        self.assertIs(ov._pred_label, pred_label)
+        self.assertTrue(self._alive(opp_label), "复用控件不能被 destroy 掉")
+
+    def test_battle_info_text_follows_play(self) -> None:
+        ov = self.ov
+        snap = self._deck_snap()
+        ov._render(snap)
+        before = _label_text(ov._hud_our)
+        played = copy.deepcopy(snap)
+        played["our"]["hand_count"] = 5
+        ov._render(played)
+        after = _label_text(ov._hud_our)
+        self.assertNotEqual(before, after)
+        self.assertIn("手牌 5", after)
+
+    def test_prediction_text_follows_confidence_change(self) -> None:
+        ov = self.ov
+        snap = self._deck_snap()
+        ov._render(snap)
+        changed = copy.deepcopy(snap)
+        changed["prediction"]["confidence"] = 0.3
+        ov._render(changed)
+        self.assertIn("30%", _label_text(ov._pred_label))
+
+
 if __name__ == "__main__":
     unittest.main()
