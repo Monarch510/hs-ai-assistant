@@ -328,6 +328,11 @@ class Board:
         if eff.armor:
             caster.armor += eff.armor
 
+        # 英雄加攻：本回合英雄本身的攻击力，和武器攻击力取大者生效
+        if eff.hero_atk_bonus:
+            caster.hero_atk += eff.hero_atk_bonus
+            self.note(f"{caster.hero_class} 英雄获得 +{eff.hero_atk_bonus} 攻击力")
+
         if eff.buff_atk or eff.buff_hp:
             if target is not None and target in my_side.board:
                 target.atk += eff.buff_atk

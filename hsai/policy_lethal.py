@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .cards import CardDB
-from .model import Board, hero_power_effect, is_passive_hero_power, parse_effect
+from .model import Board, can_hit_face, hero_power_effect, is_passive_hero_power, parse_effect
 from .model_effects import unit_spell_damage
 from .policy_actions import Action, apply_action, legal_actions
 
@@ -73,8 +73,7 @@ def max_face_damage(board: Board, side: int, cards: CardDB | None = None) -> dic
         if card is None or not card.is_spell:
             continue
         eff = parse_effect(card)
-        is_face = bool(eff.damage and (eff.scope in ("target", "enemy_hero")
-                       or (eff.scope == "random_enemy" and not any(u.alive for u in foe.board))))
+        is_face = can_hit_face(eff, any(u.alive for u in foe.board))
         net = card.cost - (eff.mana or 0)
         if is_face:
             pool.append((net, eff.damage + bonus, card.name))
@@ -106,7 +105,8 @@ def max_face_damage(board: Board, side: int, cards: CardDB | None = None) -> dic
     hp_name, hp_cost, hp_eff = hero_power_effect(me.hero_class, me.hero_power)
     hero_power = 0
     if (not is_passive_hero_power(me.hero_power) and not me.hero_power_used
-            and mana >= hp_cost and hp_eff.damage):
+            and mana >= hp_cost
+            and can_hit_face(hp_eff, any(u.alive for u in foe.board))):
         hero_power = hp_eff.damage
 
     total = usable + spell_dmg + hero_power

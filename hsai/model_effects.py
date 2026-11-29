@@ -82,6 +82,16 @@ def unit_spell_damage(unit, cards) -> int:
     return spell_damage_from_card(card)
 
 
+def can_hit_face(eff: "Effect", has_enemy_minions: bool = False) -> bool:
+    """效果能否打到对面英雄：法术与英雄技能共用一套口径，别各判各的。"""
+    if not eff.damage:
+        return False
+    if eff.scope in ("target", "enemy_hero"):
+        return True
+    # 随机打敌人时，只有场上没随从才会落到脸上
+    return eff.scope == "random_enemy" and not has_enemy_minions
+
+
 def _num(token: str) -> int:
     token = token.rstrip("张")
     if token.isdigit():
@@ -99,6 +109,7 @@ class Effect:
     heal: int = 0
     buff_atk: int = 0
     buff_hp: int = 0
+    hero_atk_bonus: int = 0  # 本回合给英雄的攻击力（怒火/重塑之砧等）
     destroy: bool = False
     steal: bool = False       # 夺取控制权
     pending_buff: int = 0     # 延迟加成：下一个随从 +N/+N（玛维）
@@ -122,8 +133,13 @@ class Effect:
     note: str = ""
 
     def is_empty(self) -> bool:
-        return not (self.damage or self.draw or self.heal or self.buff_atk or self.mana or self.armor or self.buff_hp
-                    or self.destroy or self.freeze or self.summon_atk)
+        """有没有需要结算的实质动作。战吼翻倍闸门用它，别只认 damage/buff/heal/draw。"""
+        return not (
+            self.damage or self.draw or self.heal or self.buff_atk or self.buff_hp
+            or self.hero_atk_bonus or self.destroy or self.steal or self.opp_hand_delta
+            or self.set_hp or self.freeze or self.summon_atk or self.summon_hp
+            or self.summon_count > 1 or self.mana or self.armor
+        )
 
 
 def _as_int(v) -> int:
@@ -221,6 +237,12 @@ def parse_effect(card: Card) -> Effect:
     if "梦魇的恩赠" in text:
         eff.buff_atk, eff.buff_hp = max(eff.buff_atk, 2), max(eff.buff_hp, 2)
         eff.note = "梦境系列（随机之一，按 +2/+2 估）"
+    # 攻击力文本：英雄加攻单独记（算进斩杀口径），其余算随从 buff。
+    # 英雄那句也含「获得+N攻击力」，必须先判英雄，别让随从分支抢走。
+    if m := re.search(r"英雄获得\+(\d+)攻击力", text):
+        eff.hero_atk_bonus = max(eff.hero_atk_bonus, int(m.group(1)))
+    elif m := re.search(r"获得\+(\d+)攻击力", text):
+        eff.buff_atk = max(eff.buff_atk, int(m.group(1)))
     if "偷取" in text and "手牌" in text:
         if m := re.search(r"偷取[^。]*?(\d+)\s*张手牌", text):
             eff.draw = max(eff.draw, int(m.group(1)))
@@ -268,6 +290,8 @@ def parse_effect(card: Card) -> Effect:
         if extra.buff_hp and not eff.buff_hp:
             # 只加血不加攻的规则（真言术：障）走不到上面那条
             eff.buff_hp = _as_int(extra.buff_hp)
+        if extra.hero_atk_bonus and not eff.hero_atk_bonus:
+            eff.hero_atk_bonus = _as_int(extra.hero_atk_bonus)
         if extra.destroy and not eff.destroy:
             eff.destroy, eff.scope, eff.aoe = True, extra.scope, extra.aoe
         if extra.summon_atk and not eff.summon_atk:
@@ -345,6 +369,7 @@ def parse_effect(card: Card) -> Effect:
         eff.note = "下一个随从 +N/+N（会休眠一回合）"
     eff.known = bool(
         eff.damage or eff.heal or eff.draw or eff.buff_atk or eff.buff_hp
+        or eff.hero_atk_bonus
         or eff.destroy or eff.summon_atk or eff.summon_hp or eff.summon_count > 1
         or eff.freeze or eff.mana or eff.armor
         or eff.cost_delta_self or eff.cost_delta_opp

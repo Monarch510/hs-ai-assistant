@@ -1058,8 +1058,11 @@ class GameState:
 
             s.class_en = class_raw
             s.class_cn = CLASS_CN.get(class_raw, class_raw)
-        # 英雄血量 = HEALTH - DAMAGE；HEALTH 缺失时按 30 处理
-        base = _int(h.tags.get(T_HEALTH)) or 30
+        # 英雄血量 = HEALTH - DAMAGE；HEALTH 缺失时按 30 处理。
+        # 用 is None 判缺失：HEALTH=0 是合法值，or 30 会把它兜成 30
+        base = _int(h.tags.get(T_HEALTH))
+        if base is None:
+            base = 30
         s.health = max(0, base - h.damage)
 
     def _class_from_hero_power(self, hero: Entity) -> str | None:

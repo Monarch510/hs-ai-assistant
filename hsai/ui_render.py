@@ -114,12 +114,15 @@ class Renderer:
         """对战信息两行 + 预判一行：常驻控件原地更新文字。"""
         if not self._widget_alive(getattr(self, "_battle_box", None)):
             self._build_battle_box()
+        # 常驻控件不随 body 重建，字号得自己跟上「字号+/−」
+        f = (FONT, self.font_size - 1)
         opp, our = snap.get("opp") or {}, snap.get("our") or {}
-        self._hud_opp.config(text=hud_row(opp, "对手"), wraplength=self.width - 46)
-        self._hud_our.config(text=hud_row(our, "我方"), wraplength=self.width - 46)
+        self._hud_opp.config(text=hud_row(opp, "对手"), font=f, wraplength=self.width - 46)
+        self._hud_our.config(text=hud_row(our, "我方"), font=f, wraplength=self.width - 46)
         pred = snap.get("prediction") or {}
         folded = "对战信息" in (getattr(self, "_collapsed", ()) or ())
-        self._battle_mark.config(text=("▸ " if folded else "▾ ") + "对战信息")
+        self._battle_mark.config(text=("▸ " if folded else "▾ ") + "对战信息",
+                                 font=(FONT, self.font_size - 1, "bold"))
 
         # 先 forget 再 pack，把常驻容器挪到本帧的正确位置（留牌建议之后、建议卡之前）。
         self._battle_box.pack_forget()
@@ -131,7 +134,7 @@ class Renderer:
             self._hud_our.pack(fill="x", pady=1)
             if pred:
                 text, tone = self._prediction_text(pred)
-                self._pred_label.config(text=text, fg=tone, wraplength=self.width - 46)
+                self._pred_label.config(text=text, fg=tone, font=f, wraplength=self.width - 46)
                 self._pred_label.pack(fill="x", pady=(2, 0))
             else:
                 self._pred_label.pack_forget()

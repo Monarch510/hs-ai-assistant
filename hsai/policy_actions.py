@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from .cards import Card, CardDB, windfury_attacks, cannot_attack_hero
 from .model import (
-    Board, Effect, Unit, evaluate, hero_power_effect, is_passive_hero_power,
+    Board, Effect, Unit, can_hit_face, evaluate, hero_power_effect, is_passive_hero_power,
     parse_effect, warden_buff,
 )
 from .model_effects import spell_damage_from_card, unit_spell_damage
@@ -229,16 +229,16 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
     name, hp_cost, hp_eff = hero_power_effect(me.hero_class, me.hero_power)
     passive_hp = is_passive_hero_power(me.hero_power)
     if not passive_hp and not me.hero_power_used and me.mana >= hp_cost:
-        if hp_eff.damage and hp_eff.scope == "enemy_hero":
-            acts.append(Action("hero_power", cost=hp_cost, target="enemy_hero",
-                               desc=f"英雄技能：{name}（打脸）"))
-        elif hp_eff.damage:
-            acts.append(Action("hero_power", cost=hp_cost, target="enemy_hero",
-                               desc=f"英雄技能：{name}（打脸）"))
-            for j, t in enumerate(foe.board):
-                if t.alive and not t.dormant:
-                    acts.append(Action("hero_power", cost=hp_cost, target=f"enemy:{j}",
-                                       desc=f"英雄技能：{name} 打 {t.name}"))
+        if hp_eff.damage:
+            # 能不能打脸和斩杀估算同口径，别让只能打随从的技能列出打脸动作
+            if can_hit_face(hp_eff, any(t.alive for t in foe.board)):
+                acts.append(Action("hero_power", cost=hp_cost, target="enemy_hero",
+                                   desc=f"英雄技能：{name}（打脸）"))
+            if hp_eff.scope in ("target", "all_minions", "enemy_minions"):
+                for j, t in enumerate(foe.board):
+                    if t.alive and not t.dormant:
+                        acts.append(Action("hero_power", cost=hp_cost, target=f"enemy:{j}",
+                                           desc=f"英雄技能：{name} 打 {t.name}"))
         else:
             acts.append(Action("hero_power", cost=hp_cost, desc=f"英雄技能：{name}"))
 
@@ -472,10 +472,12 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         eff = parse_effect(card)
         me.minions_played += 1
         times = battlecry_times(me.minions_played, me.passive_rule)
-        if eff.damage or eff.buff_atk or eff.heal or eff.draw:
+        if not eff.is_empty():
             tgt = _find_unit(nb, side, action.target)
             for _ in range(times):
                 nb.apply_effect(eff, me, tgt)
+                if eff.mana:
+                    me.mana += eff.mana      # 战吼给法力水晶：翻倍被动下也跟着结算
             if times > 1:
                 nb.note(f"被动技能触发：{card.name} 的战吼结算了 {times} 次")
         nb.note(f"打出 {card.name}")

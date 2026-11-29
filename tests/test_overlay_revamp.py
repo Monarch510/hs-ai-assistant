@@ -559,6 +559,19 @@ class RebuildPerceptionTest(_Case):
         ov._render(changed)
         self.assertIn("30%", _label_text(ov._pred_label))
 
+    def test_battle_info_font_follows_font_size(self) -> None:
+        ov = self.ov
+        snap = self._deck_snap()
+        ov.font_size = 9
+        ov._render(snap)
+        before = (ov._hud_our.cget("font"), ov._battle_mark.cget("font"))
+        ov.font_size = 13
+        ov._render(snap)            # 控件复用，字号必须原地更新，不能停在旧值
+        after = (ov._hud_our.cget("font"), ov._battle_mark.cget("font"))
+        self.assertNotEqual(before[0], after[0], "字号+/− 后对战信息两行要跟着变大")
+        self.assertNotEqual(before[1], after[1], "标题字号也要跟着变")
+        self.assertIn("bold", str(after[1]), "标题的 bold 不能丢")
+
 
 if __name__ == "__main__":
     unittest.main()
