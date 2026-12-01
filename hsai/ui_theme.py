@@ -42,6 +42,15 @@ RED_HI = "#ff8a82"
 FONT = "Microsoft YaHei UI"
 COLLAPSED_H = 28
 
+# 牌库行按卡牌类型着色：扫一眼就能分出随从/法术/武器，不用读小字
+TYPE_COLOR = {
+    "随从": GREEN,
+    "法术": BLUE,
+    "武器": RED,
+    "英雄": GOLD,
+    "地标": YELLOW,
+}
+
 # 「本回合偏重」最多列几类：一眼扫过的信息，列多了反而要读。
 WEIGHT_TOP_N = 3
 # 解释行只留带实质变化的，跳过「留牌阶段：只看职业…」这类元说明。

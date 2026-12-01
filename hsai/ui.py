@@ -41,7 +41,7 @@ from .ui_theme import (  # noqa: F401
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, COLLAPSED_H, DEFAULT_COLLAPSED,
     DEFAULT_FONT_SIZE, DEFAULT_WIDTH, DECK_VISIBLE_ROWS, DECK_WIDTH, FONT, FONT_MAX,
     FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MUTED, PANEL, RED, RED_HI, TEXT,
-    TEXT_SOFT, WEIGHT_REASON_WORDS, WEIGHT_TOP_N, YELLOW, mix_color, pulse,
+    TEXT_SOFT, TYPE_COLOR, WEIGHT_REASON_WORDS, WEIGHT_TOP_N, YELLOW, mix_color, pulse,
 )
 from .ui_state import _as_float, _as_int, _as_set, _load_state, _save_state  # noqa: F401
 

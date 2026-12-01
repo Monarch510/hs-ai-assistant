@@ -378,7 +378,7 @@ class DeckScrollTest(_Case):
         self.assertNotIn("牌库剩余", self._section_titles(),
                          "认不出卡组就整块不画，别编一个牌库出来")
 
-    def test_deck_row_shows_name_count_and_draw_rate(self) -> None:
+    def test_deck_row_shows_name_count_only(self) -> None:
         snap = self._deck_snap(12)
         self.ov._collapsed.discard("牌库剩余")
         self.ov._render(snap)
@@ -387,18 +387,13 @@ class DeckScrollTest(_Case):
         self.assertTrue(names, "明细要写名字、数量")
         self.assertIn("×1", names[0])
         self.assertNotIn("抽", names[0], "抽取率不再紧跟在数量后面")
-        # 百分比单独一个 Label、只写数值、贴在行末（right）
+        # 抽取率已从列表移除：行内不出现百分比，改由悬停详情展示
         rates = [w for w in _walk(self.ov._deck_list)
-                 if _label_text(w).strip().endswith("%")
-                 and "%" in _label_text(w) and "抽" not in _label_text(w)]
-        self.assertTrue(rates, "行末要有单独的百分比 Label")
-        for w in rates:
-            text = _label_text(w).strip()
-            self.assertRegex(text, r"^\d+%$", "只展示百分比，别带「抽」字或别的说明")
-            self.assertEqual(_pack_side(w), "right", "百分比要放到行末尾")
+                 if _label_text(w).strip().endswith("%")]
+        self.assertFalse(rates, "抽取率只放详情，不在列表里占一行")
 
     def test_deck_row_shows_type_when_present(self) -> None:
-        # 类型不再挤在行内，改由悬停详情展示；行内只留费用/名称/抽取率
+        # 类型不再挤在行内，改由行内着色 + 悬停详情展示；行内只留费用/名称
         from hsai.ui_render import _deck_tip_lines
         from hsai.cards import Card
         snap = self._deck_snap(12)

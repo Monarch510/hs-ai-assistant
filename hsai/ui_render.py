@@ -14,8 +14,18 @@ from .state_types import _clean_text
 from .ui_text import _weight_summary, hud_row
 from .ui_theme import (
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, DECK_VISIBLE_ROWS, FONT, GOLD,
-    GREEN, MUTED, PANEL, RED, RED_HI, TEXT, TEXT_SOFT, YELLOW,
+    GREEN, MUTED, PANEL, RED, RED_HI, TEXT, TEXT_SOFT, TYPE_COLOR, YELLOW,
 )
+
+# 详情里补的中文名，日志/卡库只给英文枚举，缺的就用原文，不猜
+_RACE_CN = {"BEAST": "野兽", "DEMON": "恶魔", "DRAGON": "龙", "MECH": "机械",
+            "MURLOC": "鱼人", "ELEMENTAL": "元素", "UNDEAD": "亡灵", "PIRATE": "海盗",
+            "BEASTMECH": "野兽机械", "QUILBOAR": "刺背野猪人", "NAGA": "纳迦"}
+_SCHOOL_CN = {"FIRE": "火焰", "FROST": "冰霜", "ARCANE": "奥术", "HOLY": "神圣",
+              "SHADOW": "暗影", "NATURE": "自然"}
+
+# 详情窗比列表大一号：标题再加粗，卡面长文用 wraplength 折行
+_TIP_WIDTH = 340
 
 
 def _wheel_dir(event) -> int:
@@ -39,8 +49,12 @@ def _deck_tip_lines(card, remaining: int, rate: str, func_tags=()) -> list[str]:
         lines.append(kind)
     if card.is_minion:
         lines.append(f"攻/血 {card.atk}/{card.health}")
+        if card.races:
+            lines.append("种族 " + "·".join(_RACE_CN.get(r, r) for r in card.races))
     elif card.is_weapon:
         lines.append(f"攻击 {card.atk} / 耐久 {card.durability}")
+    if card.spell_school:
+        lines.append("派系 " + _SCHOOL_CN.get(card.spell_school, card.spell_school))
     keywords = "·".join(MECHANIC_CN.get(m, m) for m in card.mechanics if m in MECHANIC_CN)
     if keywords:
         lines.append(keywords)
@@ -436,7 +450,8 @@ class Renderer:
         """牌库窗真正画出来的东西：张数、组成、动态宽度、字号、折叠状态。"""
         return (
             deck.get("left"),
-            tuple((c.get("id"), c.get("count"), c.get("name"), c.get("cost"))
+            tuple((c.get("id"), c.get("count"), c.get("name"), c.get("cost"),
+                   c.get("type_cn"))
                   for c in (deck.get("cards") or [])),
             self.deck_width,
             self.font_size,
@@ -444,7 +459,7 @@ class Renderer:
         )
 
     def _render_deck(self, deck: dict[str, Any]) -> None:
-        """牌库剩余：标题只写张数，明细从高费到低费列名字/数量/抽取率，滚轮翻页。"""
+        """牌库剩余：标题只写张数，明细从高费到低费按类型着色列名字/数量，滚轮翻页。"""
         cards = deck.get("cards") or []
         if not cards:
             return
@@ -492,15 +507,14 @@ class Renderer:
                     if isinstance(total_left, int) and total_left > 0 else "未知")
             line = tk.Frame(box, bg=PANEL)
             line.pack(fill="x", pady=1)
-            # 行内只留费用 / 名称 / 抽取率：费用贴行首、百分比贴行末，
-            # 名称占中间。类型和功能标签移到悬停详情，不挤这一行。
+            # 行内只留费用 / 名称：费用贴行首，名称占中间；抽取率移到悬停详情。
             tk.Label(line, text=str(c.get("cost", "?")), width=2, bg=PANEL, fg=GOLD,
                      font=(FONT, self.font_size + 1, "bold")).pack(side="left")
-            tk.Label(line, text=rate, bg=PANEL, fg=MUTED,
-                     font=(FONT, self.font_size - 2)).pack(side="right", padx=(0, 2))
+            # 名称按类型着色，扫一眼分出随从/法术/武器；未知类型退回普通字色
+            tone = TYPE_COLOR.get(c.get("type_cn") or "", TEXT_SOFT)
             name_lbl = tk.Label(line, text=f"{c.get('name', '?')} ×{count}",
-                                bg=PANEL, fg=TEXT_SOFT, font=(FONT, self.font_size + 1),
-                                anchor="w", justify="left", wraplength=self.deck_width - 70)
+                                bg=PANEL, fg=tone, font=(FONT, self.font_size + 1),
+                                anchor="w", justify="left", wraplength=self.deck_width - 30)
             name_lbl.pack(side="left", fill="x", expand=True)
             # 悬停详情：Enter 延时弹、Leave 收起。整棵子树都要绑（Enter 不冒泡），
             # 延时长一点免得鼠标划过就闪一下。
@@ -593,19 +607,23 @@ class Renderer:
         except Exception:
             pass
         tip.configure(bg=PANEL)
-        for line in lines:
-            tk.Label(tip, text=line, bg=PANEL, fg=TEXT_SOFT,
-                     font=(FONT, self.font_size - 1), anchor="w",
-                     justify="left").pack(fill="x", padx=8, pady=1)
-        # 贴着鼠标、右下角弹出，靠边时往回挪，别弹出屏幕外
-        tw = getattr(tip, "winfo_reqwidth", lambda: 220)()
-        th = getattr(tip, "winfo_reqheight", lambda: 120)()
+        # 详情整体大一号：标题加粗，卡面长文折行，别挤成一行小字
+        big = self.font_size + 1
+        for i, line in enumerate(lines):
+            tk.Label(tip, text=line, bg=PANEL, fg=TEXT_SOFT if i else TEXT,
+                     font=(FONT, big, "bold") if i == 0 else (FONT, big),
+                     anchor="w", justify="left", wraplength=_TIP_WIDTH - 16
+                     ).pack(fill="x", padx=10, pady=(4 if i == 0 else 1))
+        # 水平居中固定在屏幕中间：详情变大后贴鼠标会被右缘截断
+        tw = getattr(tip, "winfo_reqwidth", lambda: _TIP_WIDTH)()
+        th = getattr(tip, "winfo_reqheight", lambda: 200)()
         sw = getattr(root, "winfo_screenwidth", lambda: 1920)()
         sh = getattr(root, "winfo_screenheight", lambda: 1080)()
-        tx = min(x + 16, max(0, sw - tw - 4))
+        tx = max(0, (sw - tw) // 2)
         ty = min(y + 16, max(0, sh - th - 4))
         tip.geometry(f"+{tx}+{ty}")
         self._deck_tip_win = tip
+        self._deck_tip_xy = (tx, ty)
 
     def _on_deck_wheel(self, event) -> None:
         cards = getattr(self, "_deck_cards", None) or []
