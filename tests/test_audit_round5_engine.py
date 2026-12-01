@@ -227,7 +227,8 @@ class DeckRowWrapTest(_Case):
         names = [w for w in _walk(self.ov._deck_list)
                  if "第1张牌" in _label_text(w)]
         self.assertTrue(names, "要画出牌库明细行")
-        self.assertEqual(names[0].cget("wraplength"), self.ov.deck_width - 30)
+        # 折行宽度要扣掉稀有度条、费用托和内边距，否则长牌名折出来仍超宽被裁
+        self.assertEqual(names[0].cget("wraplength"), self.ov.deck_width - 90)
 
 
 class JsonlSplitTest(unittest.TestCase):

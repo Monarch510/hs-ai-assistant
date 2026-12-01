@@ -40,8 +40,9 @@ from .ui_text import _fmt_weight, _weight_summary, hud_row  # noqa: F401
 from .ui_theme import (  # noqa: F401
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, COLLAPSED_H, DEFAULT_COLLAPSED,
     DEFAULT_FONT_SIZE, DEFAULT_WIDTH, DECK_VISIBLE_ROWS, DECK_WIDTH, FONT, FONT_MAX,
-    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MUTED, PANEL, RED, RED_HI, TEXT,
-    TEXT_SOFT, TYPE_COLOR, WEIGHT_REASON_WORDS, WEIGHT_TOP_N, YELLOW, mix_color, pulse,
+    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MUTED, PANEL, PANEL_HI, RARITY_COLOR,
+    RARITY_EDGE, RED, RED_HI, TEXT, TEXT_SOFT, TYPE_COLOR, WEIGHT_REASON_WORDS,
+    WEIGHT_TOP_N, YELLOW, mix_color, pulse,
 )
 from .ui_state import _as_float, _as_int, _as_set, _load_state, _save_state  # noqa: F401
 
@@ -167,16 +168,18 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
 
         self.panel = tk.Frame(self.container, bg=BG)
 
-        self.header = tk.Frame(self.panel, bg=PANEL, height=30)
+        self.header = tk.Frame(self.panel, bg=PANEL_HI, height=30)
         self.header.pack(fill="x")
         # pack 顺序 = 占位顺序：先放左上的关闭按钮，再放贴右的来源，最后才是
         # 会 expand 的标题（它必须最后 pack，否则会把别的控件挤没）
         self.close_btn, self.close_btn_label = self._make_close(self.header, side="left")
-        self.source_label = tk.Label(self.header, text="", bg=PANEL, fg="#5b636e", font=(FONT, 8), padx=6)
+        self.source_label = tk.Label(self.header, text="", bg=PANEL_HI, fg="#5b636e", font=(FONT, 8), padx=6)
         self.source_label.pack(side="right")
-        self.header_label = tk.Label(self.header, text="", bg=PANEL, fg=TEXT, font=(FONT, 10, "bold"),
+        self.header_label = tk.Label(self.header, text="", bg=PANEL_HI, fg=TEXT, font=(FONT, 10, "bold"),
                                      anchor="w", padx=8)
         self.header_label.pack(side="left", fill="both", expand=True)
+        # 标题栏下面压一条金线：和卡片标题带同一个层次，窗口不再是一整块色
+        tk.Frame(self.panel, bg=GOLD, height=1).pack(fill="x")
 
         self.body = tk.Frame(self.panel, bg=BG, padx=10, pady=8)
         self.body.pack(fill="both", expand=True)
@@ -202,12 +205,14 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             win.attributes("-topmost", True)
             win.attributes("-alpha", self.alpha)
             win.configure(bg=BG)
-            top = tk.Frame(win, bg=PANEL, height=30)
+            top = tk.Frame(win, bg=PANEL_HI, height=30)
             top.pack(fill="x")
             close_btn, close_label = self._make_close(top, side="left")
-            label = tk.Label(top, text=title, bg=PANEL, fg=GOLD,
+            label = tk.Label(top, text=title, bg=PANEL_HI, fg=GOLD,
                              font=(FONT, 10, "bold"), anchor="w", padx=8)
             label.pack(side="left", fill="both", expand=True)
+            # 和主窗同款：标题带下压金线，右窗才有「卡牌库」那种分层的分量
+            tk.Frame(win, bg=GOLD, height=1).pack(fill="x")
             body = tk.Frame(win, bg=BG, padx=10, pady=8)
             body.pack(fill="both", expand=True)
             win.bind("<Button-3>", self._popup_menu)

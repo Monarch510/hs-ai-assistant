@@ -576,7 +576,8 @@ class Advisor:
             func_tags = [t for t in tag_rules.TAG_ORDER
                          if t != "未知" and tag_rules.RULES[t](c)]
             cards.append({"id": cid, "name": c.name, "cost": c.cost,
-                          "count": n, "type_cn": c.type_cn, "func_tags": func_tags})
+                          "count": n, "type_cn": c.type_cn, "func_tags": func_tags,
+                          "rarity": c.rarity})
         # 关键牌 = 剩下的高费牌（通常是赢点）
         cards.sort(key=lambda x: (-x["cost"], x["name"]))
         key = [c for c in cards if c["cost"] >= 5][:3] or cards[:2]

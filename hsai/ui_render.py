@@ -14,7 +14,8 @@ from .state_types import _clean_text
 from .ui_text import _weight_summary, hud_row
 from .ui_theme import (
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, DECK_VISIBLE_ROWS, FONT, GOLD,
-    GREEN, MUTED, PANEL, RED, RED_HI, TEXT, TEXT_SOFT, TYPE_COLOR, YELLOW,
+    GREEN, MUTED, PANEL, PANEL_HI, RARITY_COLOR, RARITY_EDGE, RED, RED_HI, TEXT,
+    TEXT_SOFT, TYPE_COLOR, YELLOW,
 )
 
 # 详情里补的中文名，日志/卡库只给英文枚举，缺的就用原文，不猜
@@ -108,14 +109,17 @@ class Renderer:
         box = tk.Frame(self.body, bg=BG)
         card = tk.Frame(box, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
         card.pack(fill="x")
-        head = tk.Frame(card, bg=PANEL)
-        head.pack(fill="x", padx=9, pady=(7, 0))
-        mark = tk.Label(head, text="▾ 对战信息", bg=PANEL, fg=GOLD,
+        head = tk.Frame(card, bg=PANEL_HI)
+        head.pack(fill="x")
+        head_inner = tk.Frame(head, bg=PANEL_HI)
+        head_inner.pack(fill="x", padx=9, pady=(6, 5))
+        mark = tk.Label(head_inner, text="▾ 对战信息", bg=PANEL_HI, fg=GOLD,
                         cursor="hand2", font=(FONT, self.font_size - 1, "bold"), anchor="w")
         mark.pack(side="left")
         mark.bind("<Button-1>", lambda _e: self._toggle_section("对战信息"))
         if hasattr(self, "_fx_targets"):
             self._fx_targets.append((mark, "glow"))
+        tk.Frame(card, bg=GOLD, height=1).pack(fill="x")
         inner = tk.Frame(card, bg=PANEL)
         self._hud_opp = tk.Label(inner, bg=PANEL, fg=TEXT, font=(FONT, self.font_size - 1),
                                  anchor="w", justify="left", wraplength=self.width - 46)
@@ -508,14 +512,21 @@ class Renderer:
                     if isinstance(total_left, int) and total_left > 0 else "未知")
             line = tk.Frame(box, bg=PANEL)
             line.pack(fill="x", pady=1)
+            # 左侧稀有度竖条：仿卡牌库的宝石边，扫一眼知道这张牌值不值钱
+            rarity = RARITY_COLOR.get(c.get("rarity") or "", RARITY_EDGE)
+            tk.Frame(line, bg=rarity, width=3).pack(side="left", fill="y")
             # 行内只留费用 / 名称：费用贴行首，名称占中间；抽取率移到悬停详情。
-            tk.Label(line, text=str(c.get("cost", "?")), width=2, bg=PANEL, fg=GOLD,
-                     font=(FONT, self.font_size + 1, "bold")).pack(side="left")
+            # 费用做成小宝石托：亮一档的底 + 金数字，扫一列就能读出曲线
+            tk.Label(line, text=str(c.get("cost", "?")), width=2, bg=PANEL_HI, fg=GOLD,
+                     font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(3, 4), pady=1)
             # 名称按类型着色，扫一眼分出随从/法术/武器；未知类型退回普通字色
             tone = TYPE_COLOR.get(c.get("type_cn") or "", TEXT_SOFT)
+            # 折行宽度要扣掉行内已经占掉的：稀有度条 3 + 费用托（含 padx）最大 36+7
+            # + 窗内外边距 44；按最大字号算，否则长牌名折出来的行仍比可用宽度宽，
+            # 右边会被行边界裁掉（"×2" 直接看不见）
             name_lbl = tk.Label(line, text=f"{c.get('name', '?')} ×{count}",
                                 bg=PANEL, fg=tone, font=(FONT, self.font_size + 1),
-                                anchor="w", justify="left", wraplength=self.deck_width - 30)
+                                anchor="w", justify="left", wraplength=self.deck_width - 90)
             name_lbl.pack(side="left", fill="x", expand=True)
             # 悬停详情：Enter 延时弹、Leave 收起。整棵子树都要绑（Enter 不冒泡），
             # 延时长一点免得鼠标划过就闪一下。
@@ -608,13 +619,23 @@ class Renderer:
         except Exception:
             pass
         tip.configure(bg=PANEL)
-        # 详情整体大一号：标题加粗，卡面长文折行，别挤成一行小字
+        # 描边取稀有度宝石色：标题栏下方那条线就是这张牌的「稀有度」
+        rarity = RARITY_COLOR.get(
+            str(payload.get("rarity") or RARITY_CN.get(card.rarity, "")), RARITY_EDGE)
+        tip.configure(highlightthickness=1, highlightbackground=rarity,
+                      highlightcolor=rarity)
+        title_bar = tk.Frame(tip, bg=PANEL_HI)
+        title_bar.pack(fill="x")
         big = self.font_size + 1
-        for i, line in enumerate(lines):
-            tk.Label(tip, text=line, bg=PANEL, fg=TEXT_SOFT if i else TEXT,
-                     font=(FONT, big, "bold") if i == 0 else (FONT, big),
-                     anchor="w", justify="left", wraplength=_TIP_WIDTH - 16
-                     ).pack(fill="x", padx=10, pady=(4 if i == 0 else 1))
+        tk.Label(title_bar, text=lines[0], bg=PANEL_HI, fg=TEXT,
+                 font=(FONT, big, "bold"), anchor="w", justify="left",
+                 wraplength=_TIP_WIDTH - 16).pack(fill="x", padx=10, pady=(6, 5))
+        tk.Frame(tip, bg=rarity, height=2).pack(fill="x")
+        # 详情整体大一号：卡面长文折行，别挤成一行小字
+        for line in lines[1:]:
+            tk.Label(tip, text=line, bg=PANEL, fg=TEXT_SOFT,
+                     font=(FONT, big), anchor="w", justify="left",
+                     wraplength=_TIP_WIDTH - 16).pack(fill="x", padx=10, pady=1)
         # 固定尺寸、水平居中；大小已知，不必等控件量尺寸
         sw = getattr(root, "winfo_screenwidth", lambda: 1920)()
         sh = getattr(root, "winfo_screenheight", lambda: 1080)()

@@ -131,7 +131,8 @@ class DeckTipWindowTest(_Case):
 
     def test_tip_uses_larger_font(self) -> None:
         tip = self._tip()
-        labels = [w for w in _walk(tip) if isinstance(_label_text(w), str)]
+        # 只取有文字的 Label：标题带/金线是 Frame，没有 font 可读
+        labels = [w for w in _walk(tip) if _label_text(w)]
         fonts = [str(w.cget("font")) for w in labels]
         # 详情字号 = 玩家字号 + 1，比旧的 font_size-1 大
         want = str(self.ov.font_size + 1)

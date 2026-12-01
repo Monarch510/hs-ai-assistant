@@ -6,7 +6,7 @@ import tkinter as tk
 
 from .ui_state import _load_state, _save_state
 from .ui_theme import (
-    BG, BORDER, COLLAPSED_H, FONT, GOLD, MUTED, PANEL, YELLOW,
+    BG, BORDER, COLLAPSED_H, FONT, GOLD, MUTED, PANEL, PANEL_HI, YELLOW,
 )
 
 GEOM_H_TOL = 4   # 高度抖动小于这个数就当没变，别让窗口一帧一帧地跳
@@ -57,12 +57,14 @@ class Widgets:
             # 置顶建议卡左侧的金色竖条：3px，宽一点就会挤掉文字
             accent_bar = tk.Frame(card, bg=GOLD, width=3)
             accent_bar.pack(side="left", fill="y")
-        head = tk.Frame(card, bg=PANEL)
-        head.pack(fill="x", padx=9, pady=(7, 0))
+        head = tk.Frame(card, bg=PANEL_HI)
+        head.pack(fill="x", pady=(0, 0))
+        head_inner = tk.Frame(head, bg=PANEL_HI)
+        head_inner.pack(fill="x", padx=9, pady=(6, 5))
         folded = title in self._collapsed
         mark = "▸ " if folded else "▾ "
         size = self.font_size - 1 + (2 if accent else 0)
-        lbl = tk.Label(head, text=mark + (display_title or title), bg=PANEL, fg=GOLD,
+        lbl = tk.Label(head_inner, text=mark + (display_title or title), bg=PANEL_HI, fg=GOLD,
                        cursor="hand2", font=(FONT, size, "bold"), anchor="w")
         lbl.pack(side="left")
         lbl.bind("<Button-1>", lambda _e, t=title: self._toggle_section(t))
@@ -70,8 +72,10 @@ class Widgets:
             self._fx_targets.append((lbl, "glow"))
         if kicker and kicker not in ("核心", "决策"):
             # 「核心」「决策」这类后缀没信息量，不显示
-            tk.Label(head, text=kicker, bg=PANEL, fg="#5b636e",
+            tk.Label(head_inner, text=kicker, bg=PANEL_HI, fg="#5b636e",
                      font=(FONT, self.font_size - 3), anchor="e").pack(side="right")
+        # 标题带和内容之间压一条金线：仿卡牌库的「牌名栏 / 卡面」分层
+        tk.Frame(card, bg=GOLD, height=1).pack(fill="x")
         inner = tk.Frame(card, bg=PANEL)
         if not folded:
             inner.pack(fill="x", padx=9, pady=(4, 7))
