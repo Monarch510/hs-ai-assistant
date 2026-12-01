@@ -6,7 +6,7 @@ import unittest
 
 from hsai.cards import Card
 from hsai.ui_theme import TYPE_COLOR
-from hsai.ui_render import _deck_tip_lines
+from hsai.ui_render import _TIP_HEIGHT, _TIP_WIDTH, _deck_tip_lines
 
 from tests.test_overlay_revamp import (
     _Case, _bound, _label_text, _pack_side, _walk,
@@ -116,13 +116,18 @@ class DeckTipWindowTest(_Case):
 
     def test_tip_is_horizontally_centered(self) -> None:
         self._tip()
-        # 用渲染时记下的坐标断言：真 Tk 未映射窗 winfo_width 读到固定值，
-        # 但布局算出来的 x 是准的
-        x, y = self.ov._deck_tip_xy
+        # 用渲染时记下的几何断言：真 Tk 未映射窗 winfo_width 读到固定值，
+        # 但布局算出来的 (w, x) 是准的
+        w, h, x, y = self.ov._deck_tip_geom
         sw = self.ov.root.winfo_screenwidth()
-        tip = self.ov._deck_tip_win
-        width = tip.winfo_reqwidth() if hasattr(tip, "winfo_reqwidth") else 340
-        self.assertLess(abs((x + width / 2) - sw / 2), 2, "弹窗要水平居中")
+        self.assertLess(abs((x + w / 2) - sw / 2), 2, "弹窗要水平居中")
+
+    def test_tip_has_fixed_large_size(self) -> None:
+        self._tip()
+        w, h, x, y = self.ov._deck_tip_geom
+        self.assertEqual(w, _TIP_WIDTH, "详情窗宽度固定")
+        self.assertEqual(h, _TIP_HEIGHT, "详情窗高度固定")
+        self.assertGreaterEqual(w, 400, "先尽量做大一点")
 
     def test_tip_uses_larger_font(self) -> None:
         tip = self._tip()

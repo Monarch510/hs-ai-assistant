@@ -24,8 +24,9 @@ _RACE_CN = {"BEAST": "野兽", "DEMON": "恶魔", "DRAGON": "龙", "MECH": "机�
 _SCHOOL_CN = {"FIRE": "火焰", "FROST": "冰霜", "ARCANE": "奥术", "HOLY": "神圣",
               "SHADOW": "暗影", "NATURE": "自然"}
 
-# 详情窗比列表大一号：标题再加粗，卡面长文用 wraplength 折行
-_TIP_WIDTH = 340
+# 详情窗固定尺寸，先做大：卡面长文用 wraplength 折行，别挤成小字
+_TIP_WIDTH = 480
+_TIP_HEIGHT = 300
 
 
 def _wheel_dir(event) -> int:
@@ -614,16 +615,14 @@ class Renderer:
                      font=(FONT, big, "bold") if i == 0 else (FONT, big),
                      anchor="w", justify="left", wraplength=_TIP_WIDTH - 16
                      ).pack(fill="x", padx=10, pady=(4 if i == 0 else 1))
-        # 水平居中固定在屏幕中间：详情变大后贴鼠标会被右缘截断
-        tw = getattr(tip, "winfo_reqwidth", lambda: _TIP_WIDTH)()
-        th = getattr(tip, "winfo_reqheight", lambda: 200)()
+        # 固定尺寸、水平居中；大小已知，不必等控件量尺寸
         sw = getattr(root, "winfo_screenwidth", lambda: 1920)()
         sh = getattr(root, "winfo_screenheight", lambda: 1080)()
-        tx = max(0, (sw - tw) // 2)
-        ty = min(y + 16, max(0, sh - th - 4))
-        tip.geometry(f"+{tx}+{ty}")
+        tx = max(0, (sw - _TIP_WIDTH) // 2)
+        ty = min(y + 16, max(0, sh - _TIP_HEIGHT - 4))
+        tip.geometry(f"{_TIP_WIDTH}x{_TIP_HEIGHT}+{tx}+{ty}")
         self._deck_tip_win = tip
-        self._deck_tip_xy = (tx, ty)
+        self._deck_tip_geom = (_TIP_WIDTH, _TIP_HEIGHT, tx, ty)
 
     def _on_deck_wheel(self, event) -> None:
         cards = getattr(self, "_deck_cards", None) or []
