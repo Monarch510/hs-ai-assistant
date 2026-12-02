@@ -336,6 +336,20 @@ def _all_refs(body: str) -> list[dict[str, Any]]:
             out.append(ref)
     return out
 
+
+def _tagged_block(text: str, prefix: str) -> str | None:
+    """取 `Prefix=[...]` 里配平后的实体引用内层，忽略嵌套的方括号。"""
+    for m in re.finditer(re.escape(prefix) + r"\[", text):
+        depth, start = 0, m.end()
+        for i in range(start, len(text)):
+            if text[i] == "[":
+                depth += 1
+            elif text[i] == "]":
+                if depth == 0:
+                    return text[start:i]
+                depth -= 1
+    return None
+
 def _parse_ref_line(body: str, time: str) -> Event | None:
     refs = _all_refs(body)
     if not refs:
@@ -364,9 +378,10 @@ def _parse_block_start(body: str, time: str) -> Event:
     if ref:
         d["ref"] = ref
         d["entity"] = ref.get("id")
-    if tm2 := re.search(r"Target=\[([^\]]+)\]", body):
-        # 攻击块的 Target 是实体引用（带名字），拿到它才知道打的是谁
-        tref = parse_entity_ref("[" + tm2.group(1) + "]")
+    # 攻击块的 Target 是实体引用（带名字），拿到它才知道打的是谁。
+    # entityName 里可能嵌方括号，按配平切块，别在第一个 ] 截断。
+    if tm2 := _tagged_block(body, "Target="):
+        tref = _ref_from_block(tm2)
         if tref:
             d["target_ref"] = tref
     return Event("block_start", d, time)
@@ -386,8 +401,9 @@ def _parse_choices(body: str, time: str) -> Event:
     if m := re.search(r"CountMin=(\d+)\s+CountMax=(\d+)", body):
         d["min"], d["max"] = int(m.group(1)), int(m.group(2))
     # 触发源：Source=[entityName=克苏恩 id=33 ...]（判断是哪只克苏恩/哪张牌触发）
-    if m := re.search(r"Source=\[([^\]]+)\]", body):
-        src = parse_entity_ref("[" + m.group(1) + "]")
+    # 同样按配平切块，别让嵌套的 [cardType=...] 把整条源截断
+    if inner := _tagged_block(body, "Source="):
+        src = _ref_from_block(inner)
         if src:
             d["source"] = src
     d["refs"] = _all_refs(body)

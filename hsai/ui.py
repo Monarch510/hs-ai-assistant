@@ -370,6 +370,8 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             win.update_idletasks()
             h = max(96, win.winfo_reqheight() + 2)
             x, y = pane["pos"]
+            screen_w = win.winfo_screenwidth()
+            x = max(-self.deck_width + 60, min(x, screen_w - 60))
             screen_h = win.winfo_screenheight()
             if y + h > screen_h - 6:
                 y = max(0, screen_h - 6 - h)

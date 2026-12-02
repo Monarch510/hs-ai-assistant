@@ -180,6 +180,10 @@ class Widgets:
             else:
                 h = max(96, self.panel.winfo_reqheight() + 2)
             x, y = self.pos
+            # 存下来的坐标可能来自另一块屏幕：拔副屏后夹回可见范围，
+            # 否则窗口落在屏幕外，点不到也拖不回来（跟 _drag_move 同口径）
+            screen_w = self.root.winfo_screenwidth()
+            x = max(-self.width + 60, min(x, screen_w - 60))
             # 兜底：内容太高时别让它长到屏幕外面（只在这一步动 y，不动锚点）
             screen_h = self.root.winfo_screenheight()
             if y + h > screen_h - 6:
