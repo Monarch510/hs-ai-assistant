@@ -543,7 +543,8 @@ class GameState:
             parts.append("消灭随从" if eff.scope != "all_minions" else "消灭所有随从")
         if eff.damage:
             where = {"enemy_minions": "敌方随从", "all_minions": "所有随从",
-                     "enemy_hero": "敌方英雄", "random_enemy": "随机敌人"}.get(eff.scope, "目标")
+                     "enemy_all": "所有敌人", "enemy_hero": "敌方英雄",
+                     "random_enemy": "随机敌人"}.get(eff.scope, "目标")
             parts.append(f"{eff.damage}点伤害→{where}")
         if eff.heal:
             parts.append(f"恢复{eff.heal}")

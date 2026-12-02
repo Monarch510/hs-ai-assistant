@@ -63,6 +63,29 @@ _BUFF_RE = re.compile(r"获得\+(\d+)/\+(\d+)")
 _SUMMON_RE = re.compile(r"召唤(?:一个)?(\d+)/(\d+)")
 _DRAW_RE = re.compile(r"抽(一张|两张|三张|四张|\d+张)牌")
 _SPELL_DAMAGE_RE = re.compile(r"法术伤害\+(\d+)")
+_DESTROY_ATK_RE = re.compile(r"攻击力(大于|小于)(或等于)?(\d+)")
+_DESTROY_ATK_EQ_RE = re.compile(r"攻击力为(\d+)")
+
+
+def _destroy_atk_condition(text: str) -> tuple[int, str]:
+    """条件消灭的门槛与方向；方向丢了会把「小于」当「大于」用。"""
+    if m := _DESTROY_ATK_RE.search(text):
+        op = ("<" if m.group(1) == "小于" else ">") + ("=" if m.group(2) else "")
+        return int(m.group(3)), op
+    if m := _DESTROY_ATK_EQ_RE.search(text):
+        return int(m.group(1)), "=="
+    return 0, ">="
+
+
+def atk_matches(atk: int, threshold: int, op: str) -> bool:
+    """条件消灭的攻击力判定；threshold=0 表示不限。"""
+    if not threshold:
+        return True
+    return {
+        ">": atk > threshold, ">=": atk >= threshold,
+        "<": atk < threshold, "<=": atk <= threshold,
+        "==": atk == threshold,
+    }.get(op, atk >= threshold)
 
 
 def spell_damage_from_card(card) -> int:
@@ -86,7 +109,7 @@ def can_hit_face(eff: "Effect", has_enemy_minions: bool = False) -> bool:
     """效果能否打到对面英雄：法术与英雄技能共用一套口径，别各判各的。"""
     if not eff.damage:
         return False
-    if eff.scope in ("target", "enemy_hero"):
+    if eff.scope in ("target", "enemy_hero", "enemy_all"):
         return True
     # 随机打敌人时，只有场上没随从才会落到脸上
     return eff.scope == "random_enemy" and not has_enemy_minions
@@ -104,7 +127,7 @@ class Effect:
     """从卡牌文本里解释出来的效果（近似）。"""
 
     damage: int = 0
-    scope: str = "target"  # target | enemy_minions | all_minions | enemy_hero | random_enemy | friendly
+    scope: str = "target"  # target | enemy_minions | all_minions | enemy_all | enemy_hero | random_enemy | friendly
     draw: int = 0
     heal: int = 0
     buff_atk: int = 0
@@ -119,6 +142,7 @@ class Effect:
     opp_hand_delta: int = 0   # 对手手牌张数变化（偷牌为负）
     set_hp: int = 0           # 把随从血量设为固定值（生而平等）
     min_atk: int = 0          # 群体消灭的攻击力门槛（0 表示不限）
+    min_atk_op: str = ">="    # 门槛方向：>= | <= | > | < | ==（默认兼容旧用例）
     freeze: bool = False
     summon_atk: int = 0
     summon_hp: int = 0
@@ -138,7 +162,7 @@ class Effect:
             self.damage or self.draw or self.heal or self.buff_atk or self.buff_hp
             or self.hero_atk_bonus or self.destroy or self.steal or self.opp_hand_delta
             or self.set_hp or self.freeze or self.summon_atk or self.summon_hp
-            or self.summon_count > 1 or self.mana or self.armor
+            or self.summon_count > 1 or self.mana or self.armor or self.discover
         )
 
 
@@ -174,6 +198,13 @@ def parse_effect(card: Card) -> Effect:
         eff.known = card.type != "SPELL"
         return eff
 
+    # 无伤害的冻结/消灭也要带范围，否则 apply 只盯 target 会把「冻结所有」冻一个
+    if not _DMG_AMOUNT_RE.search(text):
+        if "所有敌人" in text:
+            eff.scope = "enemy_all"
+        elif "所有敌方随从" in text or "所有其他随从" in text:
+            eff.scope = "enemy_minions"
+
     if m := _DMG_AMOUNT_RE.search(text):
         eff.damage = int(m.group(1))
         eff.aoe = "所有" in text
@@ -182,7 +213,7 @@ def parse_effect(card: Card) -> Effect:
         elif "所有敌方随从" in text or "对所有敌方" in text:
             eff.scope = "enemy_minions"
         elif "所有敌人" in text:
-            eff.scope = "enemy_minions"
+            eff.scope = "enemy_all"
         elif "随机" in text and "敌人" in text:
             eff.scope = "random_enemy"
         elif "敌方英雄" in text:
@@ -196,15 +227,22 @@ def parse_effect(card: Card) -> Effect:
             eff.heal = int(m.group(1))
     if m := _BUFF_RE.search(text):
         eff.buff_atk, eff.buff_hp = int(m.group(1)), int(m.group(2))
-    if "消灭所有随从" in text:
+    if "消灭所有敌方随从" in text:
+        eff.destroy, eff.scope, eff.aoe = True, "enemy_minions", True
+        eff.min_atk, eff.min_atk_op = _destroy_atk_condition(text)
+    elif "消灭所有随从" in text:
         eff.destroy, eff.scope = True, "all_minions"
+        eff.min_atk, eff.min_atk_op = _destroy_atk_condition(text)
     elif "消灭所有" in text and "随从" in text:
         # 「消灭所有攻击力大于或等于5的随从」这类带条件的群体消灭
         eff.destroy, eff.scope, eff.aoe = True, "all_minions", True
-        if m := re.search(r"攻击力(?:大于|小于)(?:或等于)?(\d+)", text):
-            eff.min_atk = int(m.group(1))
+        eff.min_atk, eff.min_atk_op = _destroy_atk_condition(text)
     elif "消灭一个" in text:
         eff.destroy, eff.scope = True, "target"
+        eff.min_atk, eff.min_atk_op = _destroy_atk_condition(text)
+    # 方向丢了会把「小于3」当「杀大留小」，和卡面正好相反
+    if eff.destroy and not eff.min_atk_op:
+        eff.min_atk_op = ">="
     if m := _DRAW_RE.search(text):
         eff.draw = _num(m.group(1))
     if m := _SUMMON_RE.search(text):

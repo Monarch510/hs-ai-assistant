@@ -12,7 +12,7 @@ import itertools
 from dataclasses import dataclass, field
 
 from .cards import Card
-from .model_effects import Effect, parse_effect, unit_spell_damage
+from .model_effects import Effect, atk_matches, parse_effect, unit_spell_damage
 
 _UID = itertools.count(1)
 
@@ -155,6 +155,15 @@ class Board:
             self._on_death(board_side, unit)
         return dealt
 
+    def destroy_unit(self, board_side: SideState, unit: Unit) -> None:
+        """硬移除：消灭/剧毒用，圣盾挡不住。"""
+        if unit not in board_side.board:
+            return
+        unit.alive = False
+        unit.hp = 0
+        board_side.board.remove(unit)
+        self._on_death(board_side, unit)
+
     def _on_death(self, side: SideState, unit: Unit) -> None:
         card_kw = self.cards.get(unit.card_id) if (self.cards and unit.card_id) else None
         kw_text = ((card_kw.keyword_cn if card_kw else "") or "") + ((card_kw.text or "") if card_kw else "")
@@ -192,7 +201,7 @@ class Board:
             other = self.sides[1 - idx]
             hits_hero = any(k in text for k in ("所有敌人", "随机分配", "敌方英雄"))
             minions_only = "所有随从" in text and not hits_hero
-            if eff.aoe or eff.scope in ("enemy_minions", "all", "enemy"):
+            if eff.aoe or eff.scope in ("enemy_minions", "enemy_all", "all", "enemy"):
                 for u in list(other.board):
                     self.damage_unit(other, u, eff.damage)
                 if hits_hero or not minions_only:
@@ -281,15 +290,19 @@ class Board:
                     break
 
         if eff.destroy:
-            if eff.scope == "all_minions":
-                for s in (my_side, foe_side):
+            sides = (foe_side,) if eff.scope == "enemy_minions" else (my_side, foe_side)
+            if eff.scope in ("all_minions", "enemy_minions"):
+                for s in sides:
                     for u in list(s.board):
-                        if eff.min_atk and u.atk < eff.min_atk:
+                        if not atk_matches(u.atk, eff.min_atk, eff.min_atk_op):
                             continue
-                        self.damage_unit(s, u, 9999)
+                        self.destroy_unit(s, u)
             elif target is not None:
-                owner = foe_side if target in foe_side.board else my_side
-                self.damage_unit(owner, target, 9999)
+                if not atk_matches(target.atk, eff.min_atk, eff.min_atk_op):
+                    self.note(f"{target.name} 攻击力不满足消灭条件")
+                else:
+                    owner = foe_side if target in foe_side.board else my_side
+                    self.destroy_unit(owner, target)
 
         if eff.damage:
             dmg = eff.damage
@@ -303,6 +316,10 @@ class Board:
             elif eff.scope == "enemy_minions":
                 for u in list(foe_side.board):
                     self.damage_unit(foe_side, u, dmg + bonus)
+            elif eff.scope == "enemy_all":
+                for u in list(foe_side.board):
+                    self.damage_unit(foe_side, u, dmg + bonus)
+                self.damage_hero(foe_side, dmg + bonus)
             elif eff.scope == "all_minions":
                 for s in (my_side, foe_side):
                     for u in list(s.board):
@@ -339,9 +356,26 @@ class Board:
                 target.max_hp += eff.buff_hp
                 target.hp += eff.buff_hp
 
-        if eff.freeze and target is not None and target.alive:
-            target.frozen = True
-            target.can_attack_now = False
+        if eff.freeze:
+            if eff.scope == "enemy_minions":
+                for u in foe_side.board:
+                    if u.alive:
+                        u.frozen = True
+                        u.can_attack_now = False
+            elif eff.scope == "all_minions":
+                for s in (my_side, foe_side):
+                    for u in s.board:
+                        if u.alive:
+                            u.frozen = True
+                            u.can_attack_now = False
+            elif eff.scope == "enemy_all":
+                for u in foe_side.board:
+                    if u.alive:
+                        u.frozen = True
+                        u.can_attack_now = False
+            elif target is not None and target.alive:
+                target.frozen = True
+                target.can_attack_now = False
 
         for _ in range(eff.draw):
             self.draw(caster)

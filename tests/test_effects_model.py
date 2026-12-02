@@ -130,9 +130,11 @@ class EffectConsistencyTest(unittest.TestCase):
         self.assertFalse(victim.alive)
         self.assertNotIn(victim, foe.board)
 
-    def test_destroy_all_minions_keeps_low_attack(self) -> None:
+    def test_destroy_all_minions_kills_low_attack(self) -> None:
+        """「小于3」杀低攻、留高攻——方向由卡面决定，不能写死成杀高攻。"""
         eff = model.parse_effect(_card("消灭所有攻击力小于3的随从"))
         self.assertEqual(eff.min_atk, 3)
+        self.assertEqual(eff.min_atk_op, "<")
         board, me, foe = _board()
         low_mine, high_mine = _unit("我方1攻", 1), _unit("我方4攻", 4)
         low_foe, high_foe = _unit("敌方2攻", 2), _unit("敌方5攻", 5)
@@ -140,7 +142,7 @@ class EffectConsistencyTest(unittest.TestCase):
         foe.board.extend([low_foe, high_foe])
         board.apply_effect(eff, me, None)
         self.assertEqual([u.alive for u in (low_mine, high_mine, low_foe, high_foe)],
-                         [True, False, True, False])
+                         [False, True, False, True])
 
     def test_heal_friendly_minion_and_hero_cap(self) -> None:
         eff = model.parse_effect(_card("恢复5点生命值"))

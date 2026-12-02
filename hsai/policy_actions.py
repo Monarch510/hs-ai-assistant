@@ -234,7 +234,7 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
             if can_hit_face(hp_eff, any(t.alive for t in foe.board)):
                 acts.append(Action("hero_power", cost=hp_cost, target="enemy_hero",
                                    desc=f"英雄技能：{name}（打脸）"))
-            if hp_eff.scope in ("target", "all_minions", "enemy_minions"):
+            if hp_eff.scope in ("target", "all_minions", "enemy_minions", "enemy_all"):
                 for j, t in enumerate(foe.board):
                     if t.alive and not t.dormant:
                         acts.append(Action("hero_power", cost=hp_cost, target=f"enemy:{j}",
@@ -322,6 +322,9 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
             atk_t, atk_u = t.atk, u.atk
             nb.damage_unit(foe, t, atk_u)
             nb.damage_unit(me, u, atk_t)
+            # 剧毒：即使目标有圣盾（damage_unit 返回 0）也直接消灭
+            if u.poisonous and t.alive:
+                nb.destroy_unit(foe, t)
             if u.lifesteal:
                 me.hero_hp = min(30, me.hero_hp + min(atk_u, t.max_hp + 9))
             nb.note(f"{u.name} 交换 {t.name}")
@@ -432,7 +435,6 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
             poisonous=card.has("POISONOUS"),
             spell_damage=spell_damage_from_card(card),
             attacks_left=windfury_attacks(card),
-            frozen=card.has("FREEZE"),
             mega_windfury=windfury_attacks(card) >= 4,
             cannot_attack_hero=cannot_attack_hero(card),
         )

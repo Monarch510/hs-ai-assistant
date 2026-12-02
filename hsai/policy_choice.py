@@ -53,7 +53,7 @@ def score_choice(card, effect, board: Board, side: int, mana: int,
 
     mult = CTHUN_MULTIPLIER if tripled else 1
     if effect.known:
-        if effect.damage and effect.scope in ("enemy", "target", "enemy_minions"):
+        if effect.damage and effect.scope in ("enemy", "target", "enemy_minions", "enemy_all"):
             killable = [u for u in foe.board
                         if u.alive and u.hp <= effect.damage * mult + spell_damage]
             if killable:
