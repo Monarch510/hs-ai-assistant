@@ -26,8 +26,14 @@ class ReviewPanel:
 
     def _render_last_review(self) -> None:
         """等待对局时展示上一局的复盘。"""
+        # 对战信息是常驻控件，跟 _render 同款只 forget 不 destroy，
+        # 否则复盘那几十秒里血量/手牌/预判整块消失，动效目标还泄漏
+        battle_box = getattr(self, "_battle_box", None)
         for child in self.body.winfo_children():
-            child.destroy()
+            if battle_box is not None and child is battle_box:
+                child.pack_forget()
+            else:
+                child.destroy()
         rev = self._last_review or {}
         inner = self._section("上一局", "复盘")
         cn = lambda x: cards_mod.CLASS_CN.get(str(x or ""), str(x or "?"))

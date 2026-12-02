@@ -559,10 +559,6 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         snap["demo"] = self.manager.is_demo
         self._last_snap = snap
         self._cur_turn = int(snap.get("turn") or 0)
-        _acts = snap.get("actions") or []
-        if _acts and self._cur_turn:
-            rec = self._advice_by_turn.setdefault(self._cur_turn, {})
-            rec["actions"] = list(_acts)
         if new_game:
             self._ai_lessons = []                # 上一局的 AI 教训不能带到这局
             self._disagree_turns = set()          # 不赞同标记也只属于一局
@@ -578,6 +574,12 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             self._last_review = None             # 上局复盘不再常驻
             self._review_deadline = None         # 展示窗口按局清零
             self._last_review_shown = False      # 局末回到待机时重画一次复盘
+
+        # 清零之后再写：新局第 1 回合的候选动作不能被自己的清零抹掉
+        _acts = snap.get("actions") or []
+        if _acts and self._cur_turn:
+            rec = self._advice_by_turn.setdefault(self._cur_turn, {})
+            rec["actions"] = list(_acts)
 
         phase = snap.get("phase")
         now = time.time()
@@ -626,26 +628,40 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self._render(snap)
 
     def _signature(self, snap: dict[str, Any]) -> tuple:
+        """只放「渲染真读的字段」：漏了面板停在旧值，多了抖动白重绘。
+
+        end_turn_seq / review / mana 只在 advice_log 与 AI prompt 里用，
+        _render 的 _advice_sig 仍读它们，这里摘掉不影响建议作废。
+        """
         pred = snap.get("prediction") or {}
         adv = snap.get("advice") or {}
         mul = snap.get("mulligan") or {}
+        our = snap.get("our") or {}
+        opp = snap.get("opp") or {}
+        weapon = our.get("weapon") or {}
         return (
             self.font_size,
             snap.get("phase"), snap.get("turn"), snap.get("is_our_turn"),
-            snap.get("end_turn_seq"), snap.get("turn_ending"),
+            snap.get("turn_known"), snap.get("turn_ending"),
             pred.get("name"), round(float(pred.get("confidence") or 0), 2),
             # 风险/候选/证据/关键牌这些字段界面根本不画，抖动会白白触发整窗重绘
             tuple(line.get("title") for line in (adv.get("lines") or [])),
             adv.get("lethal"),
             snap.get("warning"),
             tuple(r.get("name") for r in (mul.get("advice") or [])),
-            (snap.get("opp") or {}).get("class_cn"),
-            tuple(snap.get("review") or ()),
-            (snap.get("our") or {}).get("mana"),
-            tuple(h.get("id") for h in ((snap.get("our") or {}).get("hand") or [])),
-            tuple(m.get("id") for m in ((snap.get("our") or {}).get("board") or [])),
-            len(((snap.get("opp") or {}).get("board") or [])),
-            (snap.get("opp") or {}).get("health"),
+            opp.get("class_cn"),
+            # 对战信息两行：血量/护甲/手牌/牌库/场攻（随从 atk + 武器 atk·耐久）
+            tuple((s.get("health"), s.get("armor"), s.get("hand_count"),
+                   s.get("deck_count"), s.get("deck_estimated"))
+                  for s in (our, opp)),
+            tuple((m.get("id"), m.get("atk"), m.get("hp")) for m in (our.get("board") or [])),
+            (weapon.get("atk"), weapon.get("durability")),
+            tuple(h.get("id") for h in (our.get("hand") or [])),
+            tuple((m.get("id"), m.get("atk")) for m in (opp.get("board") or [])),
+            # 发现抉择 / 克苏恩 / 被动计数：变了就得画出（或撤掉）对应区块
+            tuple(str(o.get("name")) for o in ((snap.get("choice") or {}).get("options") or [])),
+            (snap.get("cthun") or {}).get("count"),
+            (snap.get("passive") or {}).get("played"),
             (snap.get("deck") or {}).get("left"),
             tuple((c.get("id"), c.get("count")) for c in ((snap.get("deck") or {}).get("cards") or [])),
             # SECRET 区三类：任务进度、奥秘数变化都要触发重绘，否则面板停在旧值
@@ -654,7 +670,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
                  tuple((q.get("name"), q.get("progress"), q.get("total"))
                        for q in (s.get("quests") or [])),
                  tuple(o.get("name") for o in (s.get("ongoing") or [])))
-                for s in (snap.get("our") or {}, snap.get("opp") or {})
+                for s in (our, opp)
             ),
         )
 

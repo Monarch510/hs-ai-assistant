@@ -466,11 +466,17 @@ class Renderer:
     def _render_deck(self, deck: dict[str, Any]) -> None:
         """牌库剩余：标题只写张数，明细从高费到低费按类型着色列名字/数量，滚轮翻页。"""
         cards = deck.get("cards") or []
-        if not cards:
-            return
         left = deck.get("left")
+        if not cards and left is None:
+            # 连牌库张数都不知道＝认不出卡组，整块不画，别编一个空牌库出来
+            return
         tail = "未知" if left is None else str(left)
         inner = self._section("牌库剩余", display_title=f"牌库剩余 · {tail} 张")
+        if not cards:
+            # 牌库抽干也要留一行字，别让右窗塌成一整片底色
+            tk.Label(inner, text="牌库已空", bg=PANEL, fg=MUTED,
+                     font=(FONT, self.font_size - 1), anchor="w").pack(fill="x", pady=1)
+            return
         # 牌没变就留住滚动位置：日志静止时 _update 每秒都会重画一帧，
         # 每次清零的话刚滚下去就被弹回顶部
         key = tuple((c.get("id"), c.get("count")) for c in cards)

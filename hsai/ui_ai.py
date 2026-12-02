@@ -56,7 +56,11 @@ class AiWorkers:
             self._last_review_shown = False
             if not self._ai_reviewed:
                 self._ai_reviewed = True
-                threading.Thread(target=self._ai_review_worker, args=(snap,),
+                # 起线程处就快照：AI 往返这几秒里可能已开新局，共享集合被清零
+                turns_snap = sorted(self._disagree_turns)
+                advice_snap = dict(self._advice_by_turn)
+                threading.Thread(target=self._ai_review_worker,
+                                 args=(snap, turns_snap, advice_snap),
                                  daemon=True).start()
             return
         # 只在我方回合请求：对手回合的场面会被他自己的出牌改掉，
@@ -230,10 +234,13 @@ class AiWorkers:
         except Exception as exc:
             self._log(f"feedback worker failed: {exc}")
 
-    def _ai_review_worker(self, snap: dict[str, Any]) -> None:
+    def _ai_review_worker(self, snap: dict[str, Any],
+                          turns_snap: list[int] | None = None,
+                          advice_snap: dict[int, dict] | None = None) -> None:
         """对局结束：AI 总结教训（lessons.jsonl）+ 参数建议（advice_tuning.jsonl）。
 
         参数建议只落盘、不自动改权重，攒够局数后由人看过汇总再决定。
+        👎 回合与建议在起线程处就快照传进来：AI 往返期间可能已开新局。
         """
         our = (snap.get("our") or {}).get("class_cn") or "?"
         opp = (snap.get("opp") or {}).get("class_cn") or "?"
@@ -279,12 +286,15 @@ class AiWorkers:
                 memory.add_tunings(tunings, meta)
             except Exception as exc:
                 self._log(f"add_tunings failed: {exc}")
-        if self._disagree_turns:
-            # 回合集合与建议在起线程时快照，跨局清零后仍用本局数据
-            turns_snap, advice_snap = list(self._disagree_turns), dict(self._advice_by_turn)
+        if turns_snap is None:
+            # 老调用方（直接单参调用、测试）没传快照：退回从共享集合现取
+            turns_snap = list(self._disagree_turns)
+            advice_snap = dict(self._advice_by_turn)
+        if turns_snap:
+            # 用起线程处的快照，不读共享集合（跨局后它已清零）
             try:
                 threading.Thread(target=self._feedback_worker,
-                                 args=(turns_snap, advice_snap), daemon=True).start()
+                                 args=(turns_snap, advice_snap or {}), daemon=True).start()
             except Exception as exc:
                 self._log(f"feedback thread failed: {exc}")
         if lessons:
