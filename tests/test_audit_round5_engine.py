@@ -129,7 +129,7 @@ class CthunConsistencyTest(unittest.TestCase):
     def test_play_branch_uses_per_unit_progress_for_tripled(self) -> None:
         # 全局只用过 2 个（不四倍），但当前这只已用过 3 个 —— 打出触发牌
         # 应按「同一只」判四倍，而不是按全局。旧代码这里读全局 cthun_used。
-        me = SideState(cthun_uses_left=2)
+        me = SideState(cthun_uses_left=2, mana=10)
         me.cthun_used = {"a", "b"}
         me._cthun_by_unit = {"default": {"a", "b", "c"}}
         me.board.append(Unit("", "友军", 1, 1))

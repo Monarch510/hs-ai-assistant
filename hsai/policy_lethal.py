@@ -34,8 +34,9 @@ def max_face_damage(board: Board, side: int, cards: CardDB | None = None) -> dic
     if hero_atk > 0 and not (me.weapon is not None and me.weapon.cannot_attack_hero):
         # 0 次表示本回合已经打过，不能当成「未知按 1 次算」
         n_swings = max(0, me.hero_attacks_left)
-        if weapon_atk > me.hero_atk:
-            # 攻击力全靠这把武器：碎了就打不出第二下这个攻击力
+        # 有武器就按耐久夹次数：advisor 的 hero_atk 已含武器攻击力，
+        # 不能靠 weapon_atk > hero_atk 判断（那个比较恒 False，碎刀也会算成两段）
+        if me.weapon is not None:
             n_swings = min(n_swings, max(0, me.weapon.hp))
         swings.extend([hero_atk] * n_swings)
 

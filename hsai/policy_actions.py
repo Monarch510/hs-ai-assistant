@@ -114,7 +114,8 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
                                        desc=f"第{i+1}位 {u.name} {u.atk}/{u.hp} 攻击第{j+1}位 {t.name} {t.atk}/{t.hp}"))
 
     # 英雄拿武器也能攻击：打脸或打随从，同样受嘲讽限制
-    weapon_atk = me.weapon.atk if (me.weapon is not None) else 0
+    # 碎刀（耐久 0）没攻击力，不能只凭 weapon_attacks_left 还挂着就列出攻击
+    weapon_atk = me.weapon.atk if (me.weapon is not None and (me.weapon.hp or 0) > 0) else 0
     # 英雄自带攻击力（被加攻/装备效果）也能攻击，不只有武器
     hero_atk = max(weapon_atk, me.hero_atk)
     if hero_atk > 0 and (me.weapon_attacks_left > 0 or me.hero_attacks_left > 0):
@@ -320,19 +321,24 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
             if t is None:
                 return nb
             atk_t, atk_u = t.atk, u.atk
-            nb.damage_unit(foe, t, atk_u)
+            # take_damage 返回攻击力而非实际扣血（2 血怪吃 3 点只掉 2），
+            # 吸血要按实际扣血回：记下攻击前血量，圣盾挡下 dealt=0 自然一点不回
+            hp_before = t.hp
+            dealt = nb.damage_unit(foe, t, atk_u)
             nb.damage_unit(me, u, atk_t)
             # 剧毒：即使目标有圣盾（damage_unit 返回 0）也直接消灭
             if u.poisonous and t.alive:
                 nb.destroy_unit(foe, t)
             if u.lifesteal:
-                me.hero_hp = min(30, me.hero_hp + min(atk_u, t.max_hp + 9))
+                me.hero_hp = min(30, me.hero_hp + min(dealt, hp_before))
             nb.note(f"{u.name} 交换 {t.name}")
         u.attacks_left -= 1
         return nb
 
     if action.kind == "hero_attack":
-        atk = max(me.weapon.atk if (me.weapon is not None) else 0, me.hero_atk)
+        # 碎刀耐久 0 不提供攻击力（英雄自身加攻仍可打）
+        atk = max(me.weapon.atk if (me.weapon is not None and (me.weapon.hp or 0) > 0) else 0,
+                  me.hero_atk)
         if atk <= 0 or (me.weapon_attacks_left <= 0 and me.hero_attacks_left <= 0):
             return nb
         if action.target == "enemy_hero":
@@ -400,6 +406,10 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         return nb
 
     if action.card_idx < 0 or action.card_idx >= len(me.hand):
+        return nb
+    # legal_actions 不会列出买不起的牌，但 plan_turn / 模拟 / AI 路线可能直接构造动作；
+    # 这里兜底校验，避免扣出负法力还照样结算
+    if me.hand[action.card_idx].cost > me.mana:
         return nb
     card = me.hand.pop(action.card_idx)
     if (action.target or "").startswith("choose:"):
