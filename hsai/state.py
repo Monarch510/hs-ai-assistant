@@ -24,7 +24,7 @@ from .cards import CardDB, windfury_attacks, cannot_attack_hero
 from .state_types import (
     T_ZONE, T_CONTROLLER, T_ATK, T_HEALTH, T_DAMAGE, T_PLAYER_ID,
     T_PLAYSTATE, T_TURN, T_CURRENT_PLAYER, T_RESOURCES, T_RESOURCES_USED,
-    T_TEMP_RESOURCES, T_ARMOR, T_TAUNT, T_DIVINE_SHIELD, T_COST,
+    T_MAXRESOURCES, T_TEMP_RESOURCES, T_ARMOR, T_TAUNT, T_DIVINE_SHIELD, T_COST,
     T_HERO_ENTITY, T_ATTACKS_THIS_TURN,
     ZONE_PLAY, ZONE_DECK, ZONE_HAND, ZONE_GRAVE, ZONE_SECRET, ZONE_SETASIDE,
     Entity, Side, _EFFECT_CACHE, _cached_effect, _clean_text, _int,
@@ -380,19 +380,21 @@ class GameState:
             self.player_ids[val] = eid
         elif tag == T_PLAYSTATE and isinstance(val, int):
             self.playstate = val
-            if val in (3, 4, 5):
+            if val in (3, 4, 5, 6, 7):
                 self.game_over = True
                 self.phase = "game_over"
                 # PLAYSTATE 永远是「这个实体自己」的结果：他要嘛 WON 要嘛 LOST，
                 # 不能忽略是谁就套到我方头上（否则对面 LOST 会被记成我方输）
                 pid = e.controller if e.controller in (1, 2) else None
                 if pid is not None:
-                    self.winner = pid if val == 4 else (3 - pid if val == 3 else None)
+                    # 认输的是对方 -> 我方赢；掉线没有明确胜负，不绑 winner
+                    self.winner = (pid if val == 4 else
+                                   3 - pid if val in (3, 7) else None)
                 if self.winner is not None and self.our_id is not None:
                     won = self.winner == self.our_id
                 else:
                     won = val == 4
-                self._note("对局结束：" + ("胜利" if won else "失败" if val in (3, 4) else "平局"))
+                self._note("对局结束：" + ("胜利" if won else "失败" if val in (3, 4, 7) else "平局"))
         elif tag == T_TURN and isinstance(val, int):
             # 新回合：所有随从的攻击机会恢复
             self.attacked_this_turn = set()
@@ -576,9 +578,10 @@ class GameState:
                     if e.controller == self.our_id and e.zone == ZONE_HAND and e.card_id]
         if "GAME_005" not in hand_ids and self.turn >= 3:
             pe = self.player_entity(self.our_id)
-            crystals = _int(pe.tags.get(T_RESOURCES)) if pe is not None else None
-            if crystals:
-                # 第 N 回合：先手有 (N+1)//2 颗，后手有 N//2 颗
+            # 读上限而不是剩余：RESOURCES 花掉后会偏低，把手牌打空就误判成后手
+            crystals = _int(pe.tags.get(T_MAXRESOURCES)) if pe is not None else None
+            if crystals is not None:
+                # 第 N 回合：先手法力上限 (N+1)//2，后手 N//2
                 if crystals >= (self.turn + 1) // 2:
                     self.first_player = self.our_id
                 elif crystals <= self.turn // 2:
@@ -963,6 +966,9 @@ class GameState:
         if h is not None:
             self._hero_stats(s, h)
         pe = self.player_entity(pid)
+        # 疲劳跟读没读到法力无关，别塞在 RESOURCES 分支里
+        fatigue = _int(pe.tags.get("FATIGUE")) if pe is not None else None
+        s.fatigue = fatigue or 0
         res = _int(pe.tags.get(T_RESOURCES)) if pe is not None else None
         if res is None:
             # 没读到 RESOURCES 标签才按回合推算；读到 0 是合法读数，不能覆盖
@@ -971,8 +977,10 @@ class GameState:
             used = _int(pe.tags.get(T_RESOURCES_USED)) or 0
             # 幸运币这类会给「临时法力」，不算进上限但可用来出牌
             temp = _int(pe.tags.get(T_TEMP_RESOURCES)) or 0
-            s.mana, s.max_mana = max(0, res - used + temp), res
-            s.fatigue = _int(pe.tags.get("FATIGUE")) or 0
+            s.mana = max(0, res - used + temp)
+            # MAXRESOURCES 才是上限；RESOURCES 是剩余，花掉之后会偏低
+            mx = _int(pe.tags.get(T_MAXRESOURCES)) if pe is not None else None
+            s.max_mana = mx if mx is not None else res
 
         hand, deck, board, secrets, grave, weapon, hp = [], [], [], [], [], None, None
         quests, ongoing = [], []
@@ -1152,6 +1160,13 @@ class GameState:
         view["total"] = _int(e.tags.get("QUEST_PROGRESS_TOTAL"))
         return view
 
+    @staticmethod
+    def _mechanic_or_tag(card, mechanic: str, tag) -> bool:
+        # 0 是合法读数（沉默），不能用 or 当成「没读到」退回卡面
+        if tag is not None:
+            return bool(tag)
+        return bool(card.has(mechanic)) if card else False
+
     def _card_view(self, e: Entity) -> dict[str, Any]:
         card = self.cards.get(e.card_id) if (self.cards and e.card_id) else None
         base_hp = card.health if card else 0
@@ -1182,8 +1197,9 @@ class GameState:
             "turn_now": self.turn,
             "keyword": card.keyword_cn if card else "",
             "damage": e.damage,
-            "taunt": bool(card.has("TAUNT") if card else e.tags.get(T_TAUNT)),
-            "divine_shield": bool(card.has("DIVINE_SHIELD") if card else e.tags.get(T_DIVINE_SHIELD)),
+            # 日志标签是实时状态（沉默/赋予会翻转），优先于静态卡面机制；只在没读到标签时才退卡面
+            "taunt": self._mechanic_or_tag(card, "TAUNT", e.tags.get(T_TAUNT)),
+            "divine_shield": self._mechanic_or_tag(card, "DIVINE_SHIELD", e.tags.get(T_DIVINE_SHIELD)),
             "can_attack": self.can_attack(e),
             "exhausted": e.tags.get("EXHAUSTED") in (1, "1", True),
             "text": _clean_text(card.text if card else ""),

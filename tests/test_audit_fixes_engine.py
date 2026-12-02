@@ -346,7 +346,7 @@ class SideAsDictTest(unittest.TestCase):
 
     EXPECTED = {
         "class_cn", "class_en", "health", "armor", "mana", "max_mana",
-        "hand", "hand_count", "board", "deck_count", "deck_estimated",
+        "hand", "hand_count", "board", "deck_count", "deck_estimated", "fatigue",
         "secrets", "quests", "ongoing", "weapon", "hero_power",
         "hero_power_used", "graveyard_count",
     }

@@ -23,6 +23,7 @@ T_TURN = "TURN"
 T_CURRENT_PLAYER = "CURRENT_PLAYER"
 T_RESOURCES = "RESOURCES"
 T_RESOURCES_USED = "RESOURCES_USED"
+T_MAXRESOURCES = "MAXRESOURCES"
 T_TEMP_RESOURCES = "TEMP_RESOURCES"
 T_ARMOR = "ARMOR"
 T_TAUNT = "TAUNT"
@@ -144,6 +145,7 @@ class Side:
             "board": self.board,
             "deck_count": self.deck_count,
             "deck_estimated": self.deck_estimated,
+            "fatigue": self.fatigue,
             "secrets": self.secrets,
             "quests": self.quests,
             "ongoing": self.ongoing,
