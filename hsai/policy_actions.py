@@ -8,8 +8,8 @@ from dataclasses import dataclass
 
 from .cards import Card, CardDB, windfury_attacks, cannot_attack_hero
 from .model import (
-    Board, Effect, Unit, can_hit_face, evaluate, hero_power_effect, is_passive_hero_power,
-    parse_effect, warden_buff,
+    Board, Effect, Unit, atk_matches, can_hit_face, evaluate, hero_power_effect,
+    is_passive_hero_power, parse_effect, warden_buff,
 )
 from .model_effects import spell_damage_from_card, unit_spell_damage
 from .policy_consts import (
@@ -184,7 +184,8 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
             continue
         if card.is_spell and eff.destroy and eff.scope == "target":
             for j, t in enumerate(foe.board):
-                if t.alive and not t.dormant:
+                # 条件消灭（「攻击力小于3的随从」）不能对不达标的目标也列一个解场动作
+                if t.alive and not t.dormant and atk_matches(t.atk, eff.min_atk, eff.min_atk_op):
                     acts.append(Action("play", card_idx=i, target=f"enemy:{j}",
                                        cost=card.cost, desc=f"用 {card.name}（{card.cost}费）解第{j+1}位 {t.name}", card_id=card.id))
             continue
@@ -231,15 +232,21 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
     passive_hp = is_passive_hero_power(me.hero_power)
     if not passive_hp and not me.hero_power_used and me.mana >= hp_cost:
         if hp_eff.damage:
-            # 能不能打脸和斩杀估算同口径，别让只能打随从的技能列出打脸动作
-            if can_hit_face(hp_eff, any(t.alive for t in foe.board)):
+            aoe = hp_eff.scope in ("all_minions", "enemy_minions", "enemy_all")
+            # 能不能打脸和斩杀估算同口径，别让只能打随从的技能列出打脸动作；
+            # AOE 技能那一次施放本身就覆盖脸，不再单列打脸动作
+            if not aoe and can_hit_face(hp_eff, any(t.alive for t in foe.board)):
                 acts.append(Action("hero_power", cost=hp_cost, target="enemy_hero",
                                    desc=f"英雄技能：{name}（打脸）"))
-            if hp_eff.scope in ("target", "all_minions", "enemy_minions", "enemy_all"):
+            if hp_eff.scope == "target":
                 for j, t in enumerate(foe.board):
                     if t.alive and not t.dormant:
                         acts.append(Action("hero_power", cost=hp_cost, target=f"enemy:{j}",
                                            desc=f"英雄技能：{name} 打 {t.name}"))
+            elif aoe:
+                # AOE 技能一次结算全体，列成单目标动作会被当成「只打这一只」
+                acts.append(Action("hero_power", cost=hp_cost,
+                                   desc=f"英雄技能：{name}（群体）"))
         else:
             acts.append(Action("hero_power", cost=hp_cost, desc=f"英雄技能：{name}"))
 
@@ -292,8 +299,22 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         me.hero_power_used = True
         u = _find_unit(nb, side, action.target)
         if eff.damage:
-            # 按动作目标分流：打脸别落到随从身上，目标找不到也别把伤害丢了
-            if u is not None and (action.target or "").startswith("enemy:"):
+            if eff.scope in ("all_minions", "enemy_minions", "enemy_all"):
+                # AOE 技能一次全体结算，不能按单目标动作那样只打一只；
+                # 和单体分支一样不吃场上法伤，damage 手动结算后清零
+                if eff.scope == "enemy_minions":
+                    for t in list(foe.board):
+                        nb.damage_unit(foe, t, eff.damage)
+                elif eff.scope == "enemy_all":
+                    for t in list(foe.board):
+                        nb.damage_unit(foe, t, eff.damage)
+                    nb.damage_hero(foe, eff.damage)
+                else:  # all_minions
+                    for s in (me, foe):
+                        for t in list(s.board):
+                            nb.damage_unit(s, t, eff.damage)
+            elif u is not None and (action.target or "").startswith("enemy:"):
+                # 单体按动作目标分流：打脸别落到随从身上，目标找不到也别把伤害丢了
                 nb.damage_unit(foe, u, eff.damage)
             else:
                 nb.damage_hero(foe, eff.damage)
@@ -371,6 +392,8 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
             me.weapon.hp -= 1
             if me.weapon.hp <= 0:
                 nb.note(f"武器 {me.weapon.name} 碎裂")
+                # hero_atk 快照含武器攻击力，碎刀后不回退会让斩杀仍算这一刀
+                me.hero_atk = max(0, me.hero_atk - me.weapon.atk)
                 me.weapon = None
         return nb
 

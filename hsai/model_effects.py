@@ -85,7 +85,7 @@ def atk_matches(atk: int, threshold: int, op: str) -> bool:
         ">": atk > threshold, ">=": atk >= threshold,
         "<": atk < threshold, "<=": atk <= threshold,
         "==": atk == threshold,
-    }.get(op, atk >= threshold)
+    }.get(op, False)
 
 
 def spell_damage_from_card(card) -> int:
@@ -204,6 +204,8 @@ def parse_effect(card: Card) -> Effect:
             eff.scope = "enemy_all"
         elif "所有敌方随从" in text or "所有其他随从" in text:
             eff.scope = "enemy_minions"
+        elif "所有随从" in text:
+            eff.scope = "all_minions"
 
     if m := _DMG_AMOUNT_RE.search(text):
         eff.damage = int(m.group(1))
@@ -227,7 +229,8 @@ def parse_effect(card: Card) -> Effect:
             eff.heal = int(m.group(1))
     if m := _BUFF_RE.search(text):
         eff.buff_atk, eff.buff_hp = int(m.group(1)), int(m.group(2))
-    if "消灭所有敌方随从" in text:
+    if "消灭所有" in text and "敌方随从" in text:
+        # 「消灭所有攻击力小于或等于4的敌方随从」中间隔着条件，别当全场清场
         eff.destroy, eff.scope, eff.aoe = True, "enemy_minions", True
         eff.min_atk, eff.min_atk_op = _destroy_atk_condition(text)
     elif "消灭所有随从" in text:
@@ -357,6 +360,9 @@ def parse_effect(card: Card) -> Effect:
             eff.set_hp = _as_int(extra.set_hp)
         if extra.min_atk and not eff.min_atk:
             eff.min_atk = _as_int(extra.min_atk)
+            # 只拷门槛不拷方向会把「攻击力<=3」当成「>=3」，杀大留小
+            if extra.min_atk_op:
+                eff.min_atk_op = str(extra.min_atk_op)
 
     if re.search(r"获得\s*(?:一|1)?\s*个?\s*(?:空的)?\s*法力水晶", text):
         eff.mana = 1
