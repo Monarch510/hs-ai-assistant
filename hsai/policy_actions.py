@@ -145,10 +145,15 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
             acts.append(Action("cthun_skill", target=f"cthun:{key}:{skill}",
                                desc=f"克苏恩技能：{skill}"))
 
-    # 预备：把带「预备」的牌拖到牌库上，花掉剩余法力换减费
+    # 预备：把自带「预备」的牌拖到牌库上，花掉剩余法力换减费
     if me.mana > 0:
         for i, card in enumerate(me.hand):
-            if card is None or "预备" not in (card.text or ""):
+            if card is None:
+                continue
+            text = re.sub(r"<[^>]+>", "", card.text or "")
+            # 「使其获得预备」是把预备给别人（通缉海报），自己不能预备
+            text = text.replace("获得预备", "").replace("拥有预备", "")
+            if "预备" not in text:
                 continue
             cut = me.mana + 1
             acts.append(Action("prepare", card_idx=i, cost=me.mana,
