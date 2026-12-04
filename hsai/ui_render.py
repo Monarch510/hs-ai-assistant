@@ -245,7 +245,7 @@ class Renderer:
                 self._ai_text = ""
                 self._ai_route = None
 
-        mulligan_first = phase == "mulligan"
+        mull_advice = mul.get("advice") or []
 
         # 结束回合阶段比回合归属切换早到：这时 advisor 可能仍认为是我方回合，
         # 建议得先撤掉，否则看起来还像「现在该这么打」。
@@ -288,8 +288,9 @@ class Renderer:
         if rebuild_deck or not panes:
             self._render_in_pane("deck", self._render_deck, snap.get("deck") or {})
 
-        # 留牌建议画到独立窗（屏幕中间偏下），左窗不再展示；起手阶段才露出
-        self._mull_needed = mulligan_first and bool(mul.get("advice"))
+        # 留牌建议画到独立窗（屏幕中间偏下），左窗不再展示。
+        # 有建议就露出——既含真正的留牌阶段，也含「客户端晚给手牌、进对局后补的那次」兜底。
+        self._mull_needed = bool(mull_advice)
         if panes and "mull" in panes and self._mull_needed:
             if rebuild_mull or not panes["mull"]["body"].winfo_children():
                 self._render_in_pane("mull", self._render_mulligan, mul)

@@ -155,6 +155,15 @@ class RenderTest(_Case):
         self.assertFalse(self.ov._mull_needed)
         self.assertFalse(self.ov._panes["mull"]["win"].winfo_ismapped())
 
+    def test_playing_phase_fallback_advice_still_shows_pane(self) -> None:
+        # 有些客户端留牌阶段不给 cardId，等揭示手牌时已进对局，advisor 会补一次
+        # 留牌建议（phase=playing 但 mulligan.advice 非空）。这种兜底也得弹窗，
+        # 否则真实对局里根本看不到留牌建议。
+        self.ov._render(self._snap(phase="playing", advice=self._advice()))
+        self.assertTrue(self.ov._mull_needed)
+        pane_texts = _texts(self.ov._panes["mull"]["body"])
+        self.assertTrue(any("寒冰箭" in t for t in pane_texts))
+
     def test_play_that_does_not_change_advice_keeps_pane_widgets(self) -> None:
         snap = self._snap(advice=self._advice())
         self.ov._render(snap)
