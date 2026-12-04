@@ -171,21 +171,21 @@ class RenderTest(_Case):
 class CardVerdictTest(_Case):
     """每张牌卡正下方单独一行「留/换 + 理由」，跟卡名分在不同控件。"""
 
-    def test_verdict_line_sits_below_each_card(self) -> None:
+    def test_verdict_and_reason_are_separate_lines(self) -> None:
         advice = [
             {"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80, "reason": "低费法术留着"},
             {"action": "swap", "name": "火球术", "cost": 4, "score": 20, "reason": "太贵换掉"},
         ]
         self.ov._render(self._snap(advice=advice))
         texts = _texts(self.ov._panes["mull"]["body"])
-        # 卡名自己一个标签，判定+理由合成卡正下方一行
         self.assertIn("寒冰箭", texts)
         self.assertIn("火球术", texts)
-        self.assertIn("留 · 低费法术留着", texts)
-        self.assertIn("换 · 太贵换掉", texts)
-        # 理由不再单独成一行（旧版是缩进的独立 Label）
-        self.assertNotIn("低费法术留着", texts)
-        self.assertNotIn("太贵换掉", texts)
+        # 判定自己一行、理由另起一行小字，不再挤成「留 · 理由」
+        self.assertIn("留", texts)
+        self.assertIn("换", texts)
+        self.assertIn("低费法术留着", texts)
+        self.assertIn("太贵换掉", texts)
+        self.assertFalse(any(" · " in t for t in texts))
 
     def test_verdict_without_reason_is_still_one_line(self) -> None:
         advice = [{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]

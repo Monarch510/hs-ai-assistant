@@ -773,13 +773,14 @@ class Renderer:
                      font=(FONT, self.font_size - 1, "bold"), anchor="w").pack(side="left")
             tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
                      font=(FONT, self.font_size - 2)).pack(side="right")
-            # 判定单独成行贴在卡下面：留/换 + 理由，一眼看清这张留不留
+            # 判定单独成行贴在卡正下方：留/换一眼看清；理由另起一行小字
             verdict = "留" if keep else "换"
-            if r.get("reason"):
-                verdict = f"{verdict} · {r['reason']}"
             tk.Label(card, text=verdict, bg=PANEL, fg=GREEN if keep else RED,
-                     font=(FONT, self.font_size - 1, "bold"), anchor="w", justify="left",
-                     wraplength=self.mull_width - 30).pack(fill="x", padx=4, pady=(0, 3))
+                     font=(FONT, self.font_size, "bold"), anchor="w").pack(fill="x", padx=4)
+            if r.get("reason"):
+                tk.Label(card, text=r["reason"], bg=PANEL, fg=MUTED,
+                         font=(FONT, self.font_size - 3), anchor="w", justify="left",
+                         wraplength=self.mull_width - 30).pack(fill="x", padx=4, pady=(0, 3))
 
     def _disagree_button(self, parent, turn: int) -> None:
         """建议行末尾的「不赞同」标记：点一下标红，再点取消。"""
