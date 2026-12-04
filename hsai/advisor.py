@@ -612,6 +612,23 @@ class Advisor:
             opts = only_skills
         return {"type": ch.get("type"), "min": ch.get("min"), "max": ch.get("max"), "options": opts}
 
+    def _threat_names(self, pred: Prediction, mana: int, test, limit: int = 2) -> str:
+        """从对手还没揭示的牌里挑几张符合威胁、现在打得出的，按期望张数排。
+
+        只报概率玩家没法防；报出「可能是哪几张」才知道该防什么。费用打不出来的
+        不列——对手这回合用不了，列出来只会制造恐慌。
+        """
+        ranked = []
+        for cid, copies in (getattr(pred, "remaining", None) or {}).items():
+            card = self.cards.get(cid)
+            if card is None or (card.cost or 0) > mana:
+                continue
+            if test(card):
+                ranked.append((copies, card.name))
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        names = [name for _, name in ranked[:limit]]
+        return f"（可能：{'、'.join(names)}）" if names else ""
+
     def _defense(self, st: GameState, pred: Prediction, snap: dict[str, Any]) -> list[str]:
         """「怎么防对面的针对牌」：把威胁翻译成具体动作，而不是只报概率。"""
         out: list[str] = []
@@ -619,14 +636,19 @@ class Advisor:
         rem = float(getattr(pred, "removal_risk", 0) or 0)
         board = (snap.get("our") or {}).get("board") or []
         big = [m for m in board if (m.get("atk") or 0) >= 5]
+        mana = int((snap.get("opp") or {}).get("max_mana") or 0)
+        aoe_names = self._threat_names(pred, mana, tag_rules.RULES["群解"])
+        rem_names = self._threat_names(
+            pred, mana, lambda c: tag_rules.RULES["单解"](c) and not tag_rules.RULES["群解"](c)
+        )
         if aoe >= 0.35 and len(board) >= 3:
-            out.append(f"对面清场 {aoe:.0%}：别一次铺满，手里留 1-2 个随从")
+            out.append(f"对面清场 {aoe:.0%}：别一次铺满，手里留 1-2 个随从{aoe_names}")
         elif aoe >= 0.2:
-            out.append(f"对面可能清场（{aoe:.0%}）：重要的随从别全压上")
+            out.append(f"对面可能清场（{aoe:.0%}）：重要的随从别全压上{aoe_names}")
         if rem >= 0.45 and big:
-            out.append(f"对面单解 {rem:.0%}：{big[0].get('name')} 会被直接换掉，先上小的探路")
+            out.append(f"对面单解 {rem:.0%}：{big[0].get('name')} 会被直接换掉，先上小的探路{rem_names}")
         elif rem >= 0.45:
-            out.append(f"对面单解 {rem:.0%}：上大怪前先确认它换不换得掉")
+            out.append(f"对面单解 {rem:.0%}：上大怪前先确认它换不换得掉{rem_names}")
         likely = getattr(pred, "likely_hand", None) or []
         if likely and float(likely[0].get("p") or 0) >= 0.4:
             out.append(f"提防 {likely[0].get('name')}（{float(likely[0]['p']):.0%}）")
