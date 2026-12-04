@@ -158,6 +158,8 @@ class Widgets:
             self._apply_geometry()
             if hasattr(self, "_panes"):
                 self._fit_pane("deck")
+                if "mull" in self._panes:
+                    self._fit_pane("mull")
         except tk.TclError:
             pass
         finally:

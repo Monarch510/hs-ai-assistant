@@ -186,6 +186,10 @@ class Renderer:
         deck_sig = self._deck_sig(deck_data)
         rebuild_deck = deck_sig != getattr(self, "_deck_render_sig", None)
         self._deck_render_sig = deck_sig
+        mul = snap.get("mulligan") or {}
+        mull_sig = self._mull_sig(mul)
+        rebuild_mull = mull_sig != getattr(self, "_mull_render_sig", None)
+        self._mull_render_sig = mull_sig
 
         # 左窗每次都重画（局面确实变了）；右窗只在牌库真变时重建，
         # 否则出一张牌就把整棵牌库控件 destroy 一遍，右窗白白闪一下。
@@ -198,6 +202,9 @@ class Renderer:
                 child.destroy()
         if panes and rebuild_deck:
             for child in panes["deck"]["body"].winfo_children():
+                child.destroy()
+        if panes and rebuild_mull and "mull" in panes:
+            for child in panes["mull"]["body"].winfo_children():
                 child.destroy()
         # 左窗控件换了，动效目标跟着失效；右窗没重建的话，它的动效目标还有效，留着
         if hasattr(self, "_fx_targets"):
@@ -239,9 +246,6 @@ class Renderer:
                 self._ai_route = None
 
         mulligan_first = phase == "mulligan"
-        mul = snap.get("mulligan") or {}
-        if mulligan_first:
-            self._render_mulligan(mul)
 
         # 结束回合阶段比回合归属切换早到：这时 advisor 可能仍认为是我方回合，
         # 建议得先撤掉，否则看起来还像「现在该这么打」。
@@ -284,10 +288,15 @@ class Renderer:
         if rebuild_deck or not panes:
             self._render_in_pane("deck", self._render_deck, snap.get("deck") or {})
 
+        # 留牌建议画到独立窗（屏幕中间偏下），左窗不再展示；起手阶段才露出
+        self._mull_needed = mulligan_first and bool(mul.get("advice"))
+        if panes and "mull" in panes and self._mull_needed:
+            if rebuild_mull or not panes["mull"]["body"].winfo_children():
+                self._render_in_pane("mull", self._render_mulligan, mul)
+        self._sync_panes_visibility()
+
         # 以下都是「参考性」信息，默认折叠，靠后放，别挤掉要动手的块
         self._render_tag_weights(snap.get("tag_weights"))
-        if not mulligan_first:
-            self._render_mulligan(mul)
         self._render_passive(snap.get("passive") or {})
         self._render_cthun(snap.get("cthun") or {})
 
@@ -461,6 +470,15 @@ class Renderer:
             self.deck_width,
             self.font_size,
             "牌库剩余" in self._collapsed,
+        )
+
+    def _mull_sig(self, mul: dict[str, Any]) -> tuple:
+        """留牌窗真正画出来的：建议行内容 + 宽度/字号；出牌不改它就不重建。"""
+        return (
+            tuple((r.get("action"), r.get("name"), r.get("cost"), r.get("score"),
+                   r.get("reason")) for r in (mul.get("advice") or [])),
+            self.mull_width,
+            self.font_size,
         )
 
     def _render_deck(self, deck: dict[str, Any]) -> None:

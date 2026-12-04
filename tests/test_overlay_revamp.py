@@ -297,13 +297,16 @@ class RenderOrderTest(_Case):
         self.assertLess(titles.index("本回合建议"), titles.index("牌库剩余"))
         # 对手预判已并进「对战信息」里的一行，不再是独立区块
 
-    def test_mulligan_advice_comes_first_in_mulligan_phase(self) -> None:
+    def test_mulligan_advice_goes_to_pane_in_mulligan_phase(self) -> None:
         snap = self._deck_snap()
         snap["phase"] = "mulligan"
         snap["mulligan"] = {"advice": [{"action": "留", "name": "寒冰箭", "score": 80}]}
         self.ov._render(snap)
-        titles = self._section_titles()
-        self.assertEqual(titles[0], "留牌建议")
+        # 留牌建议移到独立窗，左窗 body 不再有这个区块
+        self.assertFalse(any("留牌建议" in t for t in _texts(self.ov.body)))
+        pane_texts = _texts(self.ov._panes["mull"]["body"])
+        self.assertTrue(any("留牌建议" in t for t in pane_texts))
+        self.assertTrue(any("寒冰箭" in t for t in pane_texts))
 
     def test_prediction_title_carries_name_and_confidence(self) -> None:
         self.ov._render(self._deck_snap())
