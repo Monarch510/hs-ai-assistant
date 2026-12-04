@@ -80,10 +80,10 @@ class MissedLethalOnWinTest(unittest.TestCase):
         self.assertFalse(any("有斩杀没斩" in x for x in findings), findings)
         self.assertTrue(self.records and self.records[0]["turns"][0]["killed"])
 
-    def test_concede_without_kill_still_reports_missed_lethal(self) -> None:
-        """对面没死就投了：这一回合确实没把斩杀打出去，复盘要保留。"""
+    def test_concede_on_final_turn_is_not_missed_lethal(self) -> None:
+        """对面没死就投了：这回合斩不斩都赢了，再报「漏斩」是假信号。"""
         findings = self._finish(_State(winner=1, our_hp=5, opp_hp=5, owner=1))
-        self.assertTrue(any("有斩杀没斩" in x for x in findings), findings)
+        self.assertFalse(any("有斩杀没斩" in x for x in findings), findings)
 
     def test_loss_on_opponent_turn_still_reports_missed_lethal(self) -> None:
         findings = self._finish(_State(winner=2, our_hp=0, opp_hp=8, owner=2))

@@ -384,8 +384,13 @@ class GameState:
                 self.game_over = True
                 self.phase = "game_over"
                 # PLAYSTATE 永远是「这个实体自己」的结果：他要嘛 WON 要嘛 LOST，
-                # 不能忽略是谁就套到我方头上（否则对面 LOST 会被记成我方输）
-                pid = e.controller if e.controller in (1, 2) else None
+                # 不能忽略是谁就套到我方头上（否则对面 LOST 会被记成我方输）。
+                # Entity 常是玩家名（Entity=skyjing#51974），没有 controller；
+                # 本局日志两个 pid 甚至指同一个实体、controller 都是我方，
+                # 只看 controller 就把「对面认输」记成我方输。按名字反查才对。
+                pid = self._name_player.get(ref.get("name")) if ref.get("name") else None
+                if pid not in (1, 2):
+                    pid = e.controller if e.controller in (1, 2) else None
                 if pid is not None:
                     # 认输的是对方 -> 我方赢；掉线没有明确胜负，不绑 winner
                     self.winner = (pid if val == 4 else

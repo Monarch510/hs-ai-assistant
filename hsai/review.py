@@ -56,6 +56,12 @@ def summarize(game: dict[str, Any]) -> list[str]:
     out: list[str] = []
     turns = game.get("turns") or []
     missed = [t for t in turns if t.get("lethal_available") and not t.get("killed")]
+    # 对手认输收场那一回合，斩不斩都已经赢了：这回合标了 lethal 却没打出去
+    # 是假信号，不该再念叨。更早的回合照样报。
+    if missed and game.get("result") == "win":
+        last = turns[-1]
+        if last.get("lethal_available") and not last.get("killed"):
+            missed = [t for t in missed if t is not last]
     if missed:
         names = "、".join(f"第 {t['turn']} 回合（{t['lethal_damage']} 点）" for t in missed[:3])
         out.append(f"有斩杀没斩：{names}")
