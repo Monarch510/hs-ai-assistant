@@ -761,7 +761,10 @@ class Renderer:
         rows = mul.get("advice") or []
         if not rows:
             return
-        inner = self._section("留牌建议", "起手")
+        # 独立窗顶栏已经写着「留牌建议」，这里不再套一个同名可折叠区块：
+        # 一旦 window.json 存过折叠状态，整块牌都被藏起来，窗看着就是空的。
+        inner = tk.Frame(self.body, bg=BG)
+        inner.pack(fill="x", pady=(2, 0))
         for r in rows:
             keep = r.get("action") == "keep"
             card = tk.Frame(inner, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
@@ -774,10 +777,15 @@ class Renderer:
                      font=(FONT, self.font_size - 1, "bold"), anchor="w").pack(side="left")
             tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
                      font=(FONT, self.font_size - 2)).pack(side="right")
-            # 判定单独成行贴在卡正下方：留/换一眼看清；理由另起一行小字
-            verdict = "留" if keep else "换"
-            tk.Label(card, text=verdict, bg=PANEL, fg=GREEN if keep else RED,
-                     font=(FONT, self.font_size, "bold"), anchor="w").pack(fill="x", padx=4)
+            # 留和换都摆出来，只把推荐的那个点亮：只写一个的话看不出另一个选项是什么
+            verdict = tk.Frame(card, bg=PANEL)
+            verdict.pack(fill="x", padx=4)
+            for text, chosen in (("留", keep), ("换", not keep)):
+                tk.Label(verdict, text=text, bg=PANEL,
+                         fg=(GREEN if keep else RED) if chosen else "#5b636e",
+                         font=(FONT, self.font_size if chosen else self.font_size - 2,
+                               "bold" if chosen else "normal"),
+                         anchor="w").pack(side="left", padx=(0, 8))
             if r.get("reason"):
                 tk.Label(card, text=r["reason"], bg=PANEL, fg=MUTED,
                          font=(FONT, self.font_size - 3), anchor="w", justify="left",

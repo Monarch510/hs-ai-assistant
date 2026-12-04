@@ -304,9 +304,8 @@ class RenderOrderTest(_Case):
         self.ov._render(snap)
         # 留牌建议移到独立窗，左窗 body 不再有这个区块
         self.assertFalse(any("留牌建议" in t for t in _texts(self.ov.body)))
-        pane_texts = _texts(self.ov._panes["mull"]["body"])
-        self.assertTrue(any("留牌建议" in t for t in pane_texts))
-        self.assertTrue(any("寒冰箭" in t for t in pane_texts))
+        self.assertTrue(any("寒冰箭" in t for t in _texts(self.ov._panes["mull"]["body"])))
+        self.assertTrue(any("留牌建议" in t for t in _texts(self.ov._panes["mull"]["top"])))
 
     def test_prediction_title_carries_name_and_confidence(self) -> None:
         self.ov._render(self._deck_snap())

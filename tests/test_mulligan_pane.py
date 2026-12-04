@@ -143,10 +143,12 @@ class RenderTest(_Case):
     def test_mulligan_advice_goes_to_pane_not_left_body(self) -> None:
         self.ov._render(self._snap(advice=self._advice()))
         pane_texts = _texts(self.ov._panes["mull"]["body"])
-        self.assertTrue(any("留牌建议" in t for t in pane_texts))
         self.assertTrue(any("寒冰箭" in t for t in pane_texts))
+        # 窗顶那行标题就是「炉石 AI · 留牌建议」，body 里不再重复一个同名区块
+        self.assertTrue(any("留牌建议" in t for t in _texts(self.ov._panes["mull"]["top"])))
         left_texts = _texts(self.ov.body)
         self.assertFalse(any("留牌建议" in t for t in left_texts))
+        self.assertFalse(any("寒冰箭" in t for t in left_texts))
 
     def test_non_mulligan_phase_hides_pane(self) -> None:
         self.ov._render(self._snap(advice=self._advice()))
@@ -178,7 +180,7 @@ class RenderTest(_Case):
 
 
 class CardVerdictTest(_Case):
-    """每张牌卡正下方单独一行「留/换 + 理由」，跟卡名分在不同控件。"""
+    """每张牌卡正下方单独一行：留、换两个选项并排，推荐的那个高亮。"""
 
     def test_verdict_and_reason_are_separate_lines(self) -> None:
         advice = [
@@ -189,12 +191,36 @@ class CardVerdictTest(_Case):
         texts = _texts(self.ov._panes["mull"]["body"])
         self.assertIn("寒冰箭", texts)
         self.assertIn("火球术", texts)
-        # 判定自己一行、理由另起一行小字，不再挤成「留 · 理由」
-        self.assertIn("留", texts)
-        self.assertIn("换", texts)
         self.assertIn("低费法术留着", texts)
         self.assertIn("太贵换掉", texts)
         self.assertFalse(any(" · " in t for t in texts))
+
+    def test_both_keep_and_swap_shown_under_each_card(self) -> None:
+        advice = [{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]
+        self.ov._render(self._snap(advice=advice))
+        texts = _texts(self.ov._panes["mull"]["body"])
+        # 留和换都要出现：只写一个，用户看不出另一个选项是什么
+        self.assertIn("留", texts)
+        self.assertIn("换", texts)
+
+    def test_recommended_option_is_highlighted(self) -> None:
+        advice = [{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]
+        self.ov._render(self._snap(advice=advice))
+        rows = _labelled(self.ov._panes["mull"]["body"])
+        keep = [fg for text, fg in rows if text == "留"]
+        swap = [fg for text, fg in rows if text == "换"]
+        self.assertTrue(keep and swap, "留和换都该有独立控件")
+        # 推荐项用醒目色，另一项压暗，才分得清引擎选哪个
+        self.assertNotEqual(keep[0], swap[0])
+
+    def test_swap_advice_highlights_swap_instead(self) -> None:
+        advice = [{"action": "swap", "name": "火球术", "cost": 4, "score": 20}]
+        self.ov._render(self._snap(advice=advice))
+        rows = _labelled(self.ov._panes["mull"]["body"])
+        keep = [fg for text, fg in rows if text == "留"]
+        swap = [fg for text, fg in rows if text == "换"]
+        self.assertTrue(keep and swap)
+        self.assertNotEqual(keep[0], swap[0])
 
     def test_verdict_without_reason_is_still_one_line(self) -> None:
         advice = [{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]
@@ -202,6 +228,39 @@ class CardVerdictTest(_Case):
         texts = _texts(self.ov._panes["mull"]["body"])
         self.assertIn("留", texts)
         self.assertIn("寒冰箭", texts)
+
+    def test_collapsed_section_does_not_hide_mulligan_advice(self) -> None:
+        # 独立窗的标题已经写着「留牌建议」，里面再套一个可折叠同名区块，
+        # 一旦 window.json 里存过折叠状态，牌卡就全被藏起来（真实踩过）。
+        self.ov._collapsed.add("留牌建议")
+        self.ov._render(self._snap(advice=self._advice()))
+        texts = _texts(self.ov._panes["mull"]["body"])
+        self.assertIn("寒冰箭", texts)
+        self.assertIn("留", texts)
+
+
+def _labelled(widget) -> list[tuple[str, str]]:
+    """收齐控件树里 Label 的 (文本, 前景色)，替身和真 tkinter 都要能用。"""
+    out: list[tuple[str, str]] = []
+    for child in widget.winfo_children():
+        opts = getattr(child, "_opts", None)
+        text = opts.get("text") if isinstance(opts, dict) else None
+        fg = opts.get("fg") if isinstance(opts, dict) else None
+        if not isinstance(text, str):
+            try:
+                text = child.cget("text")
+            except Exception:
+                text = None
+        if not isinstance(fg, str):
+            try:
+                fg = str(child.cget("fg"))
+            except Exception:
+                fg = ""
+        if isinstance(text, str) and text.strip():
+            out.append((text, fg))
+        out.extend(_labelled(child))
+    return out
+
 
 
 if __name__ == "__main__":
