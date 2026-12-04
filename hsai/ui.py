@@ -405,7 +405,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
     def _sync_panes_visibility(self) -> None:
         """待机收起时卫星窗一起隐去，只留左窗细条；对局中一起展开。
 
-        留牌窗例外：只在起手阶段露出，别整局挂在选牌位挡着。
+        留牌窗例外：有留牌建议才露出，建议被清掉就自动隐藏，别整局挂在选牌位挡着。
         """
         show = not self.collapsed
         for key, pane in self._panes.items():

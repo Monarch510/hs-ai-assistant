@@ -208,6 +208,7 @@ class Advisor:
         self._reload_deck()
         self._recorded = False
         self._mulligan_shown = False
+        self._mulligan_advice: dict[str, Any] | None = None
         self._turn_rec: review_mod.TurnRecord | None = None
         self._last_advice: dict[str, Any] | None = None
         self._game_turns: list[dict] = []
@@ -321,7 +322,7 @@ class Advisor:
             # 起手没场面，留牌阶段要忽略局面信号；对局内补的那次留牌同理。
             mulligan_situation = situation if own_phase == "mulligan" else dataclasses.replace(
                 situation, phase="mulligan")
-            snap["mulligan"] = {
+            self._mulligan_advice = {
                 "advice": mulligan.advise(
                     hand,
                     cards=self.cards,
@@ -336,6 +337,13 @@ class Advisor:
                 )
             }
             self._mulligan_shown = True
+        # 兜底那次只算一帧，但留牌窗要一直挂到起手回合结束——缓存住每帧回填，
+        # 否则建议闪一下就没、窗口跟着缩回去。过了起手回合就清掉，别挡着选牌位。
+        early = st.phase == "mulligan" or (st.phase == "playing" and st.turn <= 2)
+        if early and self._mulligan_advice:
+            snap["mulligan"] = self._mulligan_advice
+        elif not early:
+            self._mulligan_advice = None
 
         self._ensure_deck(st)
         deck_ctx = self._deck_context(st)
@@ -395,6 +403,7 @@ class Advisor:
             # 否则同一个进程里第二局之后都不会再记录/复盘/学习。
             self._recorded = False
             self._mulligan_shown = False
+            self._mulligan_advice = None
             self._turn_rec = None
             self._last_advice = None
             self._game_turns = []
