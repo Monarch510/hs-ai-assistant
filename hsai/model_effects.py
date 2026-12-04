@@ -107,7 +107,7 @@ def unit_spell_damage(unit, cards) -> int:
 
 def can_hit_face(eff: "Effect", has_enemy_minions: bool = False) -> bool:
     """效果能否打到对面英雄：法术与英雄技能共用一套口径，别各判各的。"""
-    if not eff.damage:
+    if not eff.damage or getattr(eff, "minion_only", False):
         return False
     if eff.scope in ("target", "enemy_hero", "enemy_all"):
         return True
@@ -128,6 +128,7 @@ class Effect:
 
     damage: int = 0
     scope: str = "target"  # target | enemy_minions | all_minions | enemy_all | enemy_hero | random_enemy | friendly
+    minion_only: bool = False  # 写明「对一个随从造成N点」——只能打随从，不能当直伤打脸
     draw: int = 0
     heal: int = 0
     buff_atk: int = 0
@@ -222,6 +223,18 @@ def parse_effect(card: Card) -> Effect:
             eff.scope = "enemy_hero"
         else:
             eff.scope = "target"
+        if eff.scope == "target":
+            # 「对一个随从造成N点」只能打随从。看每个伤害分句的目标词：
+            # 出现角色/敌人/英雄就是能打脸的（敌人含英雄），只有随从才算锁死。
+            face_words = ("角色", "敌人", "英雄", "对手")
+            clauses = [
+                re.split(r"[。！？，、；\n]", text[:dm.start()])[-1]
+                for dm in _DMG_AMOUNT_RE.finditer(text)
+            ]
+            if any("随从" in c for c in clauses) and not any(
+                any(w in c for w in face_words) for c in clauses
+            ):
+                eff.minion_only = True
     if m := _HEAL_RE.search(text):
         eff.heal = int(m.group(1))
     if not eff.damage and not eff.heal:

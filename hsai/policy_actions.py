@@ -184,8 +184,9 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
                 if t.alive and not t.dormant:
                     acts.append(Action("play", card_idx=i, target=f"enemy:{j}",
                                        cost=card.cost, desc=f"用 {card.name}（{card.cost}费）打第{j+1}位 {t.name}", card_id=card.id))
-            acts.append(Action("play", card_idx=i, target="enemy_hero",
-                               cost=card.cost, desc=f"用 {card.name}（{card.cost}费）打脸", card_id=card.id))
+            if not eff.minion_only:
+                acts.append(Action("play", card_idx=i, target="enemy_hero",
+                                   cost=card.cost, desc=f"用 {card.name}（{card.cost}费）打脸", card_id=card.id))
             continue
         if card.is_spell and eff.destroy and eff.scope == "target":
             for j, t in enumerate(foe.board):
@@ -532,8 +533,8 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         if eff.cost_delta_opp:
             nb.note(f"{card.name}：敌方手牌费用 {eff.cost_delta_opp:+d}")
         tgt = _find_unit(nb, side, action.target)
-        if eff.damage and eff.scope == "target" and tgt is None:
-            # 没有目标：直伤打脸
+        if eff.damage and eff.scope == "target" and tgt is None and not eff.minion_only:
+            # 没有目标：直伤打脸（写明只能打随从的牌不在此列）
             nb.damage_hero(foe, eff.damage + sum(unit_spell_damage(u, cards) for u in me.board if u.alive))
         else:
             nb.apply_effect(eff, me, tgt)
