@@ -762,20 +762,24 @@ class Renderer:
             return
         inner = self._section("留牌建议", "起手")
         for r in rows:
-            line = tk.Frame(inner, bg=PANEL)
-            line.pack(fill="x", pady=1)
             keep = r.get("action") == "keep"
-            tk.Label(line, text="留" if keep else "换", bg=PANEL, fg=GREEN if keep else RED,
-                     font=(FONT, self.font_size - 1, "bold"), width=2, anchor="w").pack(side="left")
-            tk.Label(line, text=f"{r.get('cost', '?')}", bg="#21262d", fg=BLUE, font=(FONT, self.font_size - 3),
-                     width=2).pack(side="left", padx=(2, 5))
-            tk.Label(line, text=r.get("name") or "?", bg=PANEL, fg=TEXT, font=(FONT, self.font_size - 1),
-                     anchor="w").pack(side="left")
-            tk.Label(line, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
+            card = tk.Frame(inner, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+            card.pack(fill="x", pady=2, padx=1)
+            top = tk.Frame(card, bg=PANEL)
+            top.pack(fill="x", padx=4, pady=(2, 0))
+            tk.Label(top, text=f"{r.get('cost', '?')}", bg="#21262d", fg=BLUE,
+                     font=(FONT, self.font_size - 3), width=2).pack(side="left", padx=(0, 4))
+            tk.Label(top, text=r.get("name") or "?", bg=PANEL, fg=TEXT,
+                     font=(FONT, self.font_size - 1, "bold"), anchor="w").pack(side="left")
+            tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
                      font=(FONT, self.font_size - 2)).pack(side="right")
+            # 判定单独成行贴在卡下面：留/换 + 理由，一眼看清这张留不留
+            verdict = "留" if keep else "换"
             if r.get("reason"):
-                tk.Label(inner, text=r["reason"], bg=PANEL, fg="#6e7681", font=(FONT, self.font_size - 3),
-                         anchor="w", justify="left", wraplength=self.width - 46).pack(fill="x", padx=(28, 0))
+                verdict = f"{verdict} · {r['reason']}"
+            tk.Label(card, text=verdict, bg=PANEL, fg=GREEN if keep else RED,
+                     font=(FONT, self.font_size - 1, "bold"), anchor="w", justify="left",
+                     wraplength=self.mull_width - 30).pack(fill="x", padx=4, pady=(0, 3))
 
     def _disagree_button(self, parent, turn: int) -> None:
         """建议行末尾的「不赞同」标记：点一下标红，再点取消。"""
