@@ -20,7 +20,7 @@ import hsai.ui as ui_mod                        # noqa: E402
 import hsai.ui_ai as ui_ai_mod                  # noqa: E402
 from hsai.ui import Overlay                     # noqa: E402
 from hsai import ai as ai_mod                   # noqa: E402
-from hsai import cards, memory                  # noqa: E402
+from hsai import cards, memory, policy as policy_mod  # noqa: E402
 from hsai.state import GameState                # noqa: E402
 
 
@@ -184,6 +184,45 @@ class AdviceByTurnOrderTest(_OverlayCase):
         self.assertIn(1, self.ov._advice_by_turn, "新局第 1 回合不该被清零抹掉")
         self.assertEqual(self.ov._advice_by_turn[1]["actions"],
                          [{"card": "火球术", "turn": 1}])
+
+
+# ④b 抉择走引擎打分时，要把「对手是否快攻」从 prediction 标签传进去
+class ChoiceOppFastTest(_OverlayCase):
+    def _choice_snap(self, tags):
+        snap = _snap()
+        snap["choice"] = {"type": "GENERAL",
+                          "options": [{"name": "火球术"}, {"name": "寒冰箭"}]}
+        snap["prediction"] = {"name": "快攻猎", "confidence": 0.8,
+                              "candidates": [{"name": "快攻猎", "tags": tags}]}
+        return snap
+
+    def test_aggro_tags_set_opp_fast(self):
+        snap = self._choice_snap(["快攻"])
+        st = self.st
+        board = mock.MagicMock()
+        board.sides = [mock.MagicMock(mana=5)]
+        with mock.patch.object(ai_mod, "is_ready", return_value=True), \
+                mock.patch.object(ui_ai_mod, "board_from_state", return_value=board), \
+                mock.patch.object(self.ov, "_note_soft_failure") as note, \
+                mock.patch.object(policy_mod, "pick_choice") as pick:
+            pick.return_value = (0, "可打", 1.0)
+            self.ov._maybe_ai(snap, st)
+        self.assertTrue(pick.call_args.kwargs.get("opp_fast"),
+                        "快攻标签要转成 opp_fast=True 传进 pick_choice")
+
+    def test_no_aggro_tags_leaves_opp_fast_false(self):
+        snap = self._choice_snap(["控制"])
+        st = self.st
+        board = mock.MagicMock()
+        board.sides = [mock.MagicMock(mana=5)]
+        with mock.patch.object(ai_mod, "is_ready", return_value=True), \
+                mock.patch.object(ui_ai_mod, "board_from_state", return_value=board), \
+                mock.patch.object(self.ov, "_note_soft_failure") as note, \
+                mock.patch.object(policy_mod, "pick_choice") as pick:
+            pick.return_value = (0, "可打", 1.0)
+            self.ov._maybe_ai(snap, st)
+        self.assertFalse(pick.call_args.kwargs.get("opp_fast"),
+                         "非快攻标签不该误传 opp_fast=True")
 
 
 # ⑤ S4：复盘线程起手就快照 👎 回合，跨局清空后反馈仍能落盘

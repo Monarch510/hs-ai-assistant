@@ -50,6 +50,7 @@ from .policy_actions import (  # noqa: F401
     categorize,
     choose_one_branches,
     legal_actions,
+    target_pool,
 )
 
 from .policy_lethal import _lethal_sequence, max_face_damage  # noqa: F401

@@ -83,6 +83,48 @@ def choose_one_branches(card, cards=None) -> list[tuple[str, "Effect"]]:
         out.append((label, eff))
     return out
 
+_TARGET_PHRASE = re.compile(
+    r"(?:一个|一只|一名)\s*(敌方随从|友方随从|对手的随从|随从牌|随从|敌人|角色"
+    r"|亡灵|野兽|恶魔|龙|机械|鱼人|海盗|图腾|法术牌|法术)")
+_TARGET_VERB = re.compile(r"(消灭|变形|沉默|冻结|移回|使|获得|恢复|对其|的攻击力|的生命值)")
+_NOT_TARGET = re.compile(r"(召唤|创建|洗入|复制|置入|放入|抽|发现|获得一张|随机)")
+
+def target_pool(card) -> str | None:
+    """这张牌必须选一个指定目标才打得出去？是的话给出目标池，认不出给 None。
+
+    判据只能落在卡面文字上：`parse_effect` 的 scope 默认值就是 target，
+    按它判会把「召唤/抽牌」全算成需要目标。认不出就返回 None ——
+    宁可漏判（多列一条动作），也不误杀本来能打的牌。
+    """
+    text = (card.text or "").replace("<b>", "").replace("</b>", "")
+    for m in _TARGET_PHRASE.finditer(text):
+        head = text[max(0, m.start() - 10):m.start()]
+        # 「召唤一个随从」「抽一张随从牌」是造东西，不是选目标
+        if _NOT_TARGET.search(head) or not _TARGET_VERB.search(head):
+            continue
+        noun = m.group(1)
+        hero_ok = noun in ("敌人", "角色")
+        span = head + text[m.start():m.end() + 6]
+        if re.search(r"(敌方|对手|敌人)", span):
+            return "enemy_any" if hero_ok else "enemy_minion"
+        if re.search(r"(友方|你的)", span):
+            return "friendly_minion"
+        return "any_any" if hero_ok else "any_minion"
+    return None
+
+def _has_target(me, foe, pool: str) -> bool:
+    enemy_minion = any(u.alive and not u.dormant for u in foe.board)
+    friendly_minion = any(u.alive for u in me.board)
+    if pool == "enemy_minion":
+        return enemy_minion
+    if pool == "enemy_any":
+        return enemy_minion or foe.hero_hp > 0
+    if pool == "friendly_minion":
+        return friendly_minion
+    if pool == "any_any":
+        return True        # 角色目标里总有英雄可选
+    return enemy_minion or friendly_minion
+
 def _cthun_key(me) -> str:
     """同一只克苏恩用实例标识；场上没找到就叫 default，和 legal_actions 同口径。"""
     for idx, u in enumerate(me.board):
@@ -189,9 +231,16 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
                                    cost=card.cost, desc=f"用 {card.name}（{card.cost}费）打脸", card_id=card.id))
             continue
         if card.is_spell and eff.destroy and eff.scope == "target":
+            # 冰爆这类「消灭一个被冻结的随从」：前提是目标已经被冻结，
+            # 否则游戏里目标是灰的，这条建议根本点不出去。只认卡面写的
+            # 「被冻结」—— 冰雪围困是「消灭一个受伤的随从。冻结其它随从」，
+            # 它有 freeze 但没有冻结前提，不能一起砍。
+            needs_frozen = "被冻结" in (card.text or "").replace("<b>", "").replace("</b>", "")
             for j, t in enumerate(foe.board):
                 # 条件消灭（「攻击力小于3的随从」）不能对不达标的目标也列一个解场动作
-                if t.alive and not t.dormant and atk_matches(t.atk, eff.min_atk, eff.min_atk_op):
+                if not t.alive or t.dormant or (needs_frozen and not t.frozen):
+                    continue
+                if atk_matches(t.atk, eff.min_atk, eff.min_atk_op):
                     acts.append(Action("play", card_idx=i, target=f"enemy:{j}",
                                        cost=card.cost, desc=f"用 {card.name}（{card.cost}费）解第{j+1}位 {t.name}", card_id=card.id))
             continue
@@ -201,6 +250,12 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
                     if t.alive:
                         acts.append(Action("play", card_idx=i, target=f"friendly:{j}",
                                            cost=card.cost, desc=f"用 {card.name}（{card.cost}费）强化第{j+1}位 {t.name}", card_id=card.id))
+                continue
+        # 需要选目标的法术（变形术/沉默/急速冷却…）没有合法目标就别列：
+        # 游戏里那张牌是灰的，建议里出一条「打出 变形术」只会让人点不出去。
+        if card.is_spell:
+            pool = target_pool(card)
+            if pool and not _has_target(me, foe, pool):
                 continue
         # 打出手牌不指定站位：给出名称、费用、身材就够照做了
         if card.is_minion or card.is_weapon:

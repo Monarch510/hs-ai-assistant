@@ -20,6 +20,7 @@ from . import ai as ai_mod
 from . import feedback as feedback_mod
 from . import memory
 from . import policy as policy_mod
+from .mulligan import AGGRO_TAGS
 from .state import GameState
 
 class AiWorkers:
@@ -89,9 +90,14 @@ class AiWorkers:
                 deck_cards = None
                 if auto is not None and getattr(auto, "cards", None):
                     deck_cards = [self.cards.get(cid) for cid in auto.cards]
+                # 对手是否快攻：沿用留牌的对位口径（prediction 的「快攻/打脸/铺场/节奏」标签）
+                pred = snap.get("prediction") or {}
+                opp_tags = set((pred.get("candidates") or [{}])[0].get("tags") or [])
+                opp_fast = bool(opp_tags & AGGRO_TAGS)
                 idx, why, gap = policy_mod.pick_choice(
                     choice.get("options") or [], board_now, self.cards, 0,
                     board_now.sides[0].mana, deck_cards=deck_cards,
+                    opp_fast=opp_fast,
                     tripled=bool((snap.get("cthun") or {}).get("tripled")))
                 self._ai_pick = (str((choice.get("options") or [{}])[idx].get("name")), why)
                 self._pick_gap = float(gap)
