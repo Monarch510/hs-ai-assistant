@@ -5,21 +5,27 @@
 `AGENTS.md` 的硬规矩是「运行时不得自动改 data/effects.json」：解析规则一改，
 就查不到是哪一局哪条改动，而且会静默影响斩杀估算。所以这里只做两件事：
 
-  · 把待补清单和一段 prompt 放进剪贴板
-  · 起一个 DSH web 窗口让人自己去问
+  · 把待补清单和一段 prompt 写进桥接文件，DSH 侧插件读到后在对应工作区开会话
+  · 起一个 DSH web 窗口
 
 按钮点了才动，不动到解析规则。
 """
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
+
+# 桥接文件：本侧写入，DSH 侧插件（tools/dsh-hsai-bridge）读走后开会话。
+# 双方各自独立推导同一路径，不经过任何配置。
+REQUEST_FILE = Path.home() / ".dsh" / "hsai-bridge-request.json"
 
 # DSH 自带 CLI：PATH 上那个 0.1.0 与当前 credentials 格式不兼容，一跑就崩
 # （credentials-local: version must be a string）。所以优先用应用自带的这份。
@@ -39,11 +45,31 @@ def cli_path() -> Path | None:
     return Path(found) if found else None
 
 
-def launch(port: int = DEFAULT_PORT) -> tuple[bool, str]:
-    """起一个 DSH web 窗口并打开浏览器；返回 (是否起来了, 说明)。
+def queue_request(prompt: str, workspace_path: str) -> bool:
+    """把待办写进桥接文件，等 DSH 侧插件读走。失败返回 False。"""
+    payload = {
+        "id": str(time.time_ns()),
+        "path": workspace_path,
+        "prompt": prompt,
+        "ts": time.time(),
+    }
+    try:
+        REQUEST_FILE.parent.mkdir(parents=True, exist_ok=True)
+        REQUEST_FILE.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
+def launch(port: int = DEFAULT_PORT, prompt: str | None = None,
+           workspace_path: str | None = None) -> tuple[bool, str]:
+    """把待办交给 DSH（有 prompt 先写桥接文件）并起一个 web 窗口；返回 (是否起来了, 说明)。
 
     窗口关掉后服务进程仍在，这是 DSH web 的既有行为，不在这里清理。
     """
+    queued = False
+    if prompt is not None and workspace_path is not None:
+        queued = queue_request(prompt, workspace_path)
     cli = cli_path()
     if cli is None:
         return False, "没找到 dsh：请手动打开 DeepSeek Harness"
@@ -51,7 +77,8 @@ def launch(port: int = DEFAULT_PORT) -> tuple[bool, str]:
     if not _port_free(port):
         # 已经开着一个就别再起第二个（同端口起不来，还会弹一串版本警告）
         webbrowser.open(url)
-        return True, f"已在 {url} 打开"
+        msg = f"已在 {url} 打开"
+        return True, (msg + "；清单已交给 DSH" if queued else msg)
     cmd = [str(cli), "web", "--port", str(port), "--no-open"]
     try:
         subprocess.Popen(
@@ -66,7 +93,8 @@ def launch(port: int = DEFAULT_PORT) -> tuple[bool, str]:
         return False, f"起 dsh 失败：{type(exc).__name__}"
     # 服务要几秒才监听：等一会儿再开浏览器，否则会看到「无法访问」
     threading.Timer(6.0, lambda: webbrowser.open(url)).start()
-    return True, f"正在启动 DSH（{url}），几秒后自动打开"
+    msg = f"正在启动 DSH（{url}），几秒后自动打开"
+    return True, (msg + "；清单已交给 DSH" if queued else msg)
 
 
 def _port_free(port: int) -> bool:
@@ -75,13 +103,3 @@ def _port_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.3)
         return sock.connect_ex(("127.0.0.1", port)) != 0
-
-
-def copy_to_clipboard(widget: object, text: str) -> bool:
-    """把 prompt 放进剪贴板。替身控件没有剪贴板接口，失败就当没复制。"""
-    try:
-        widget.clipboard_clear()          # type: ignore[attr-defined]
-        widget.clipboard_append(text)     # type: ignore[attr-defined]
-    except Exception:      # 替身控件没有剪贴板；被别的程序占住也会抛
-        return False
-    return True

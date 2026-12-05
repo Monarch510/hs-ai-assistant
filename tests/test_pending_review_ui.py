@@ -64,18 +64,17 @@ class PendingLineTest(unittest.TestCase):
         self.ov._render_last_review()
         self.assertFalse(any("认不出" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
 
-    def test_click_copies_list_and_launches_dsh(self) -> None:
+    def test_click_launches_dsh_with_prompt(self) -> None:
         self.ov._render_last_review()
         buttons = [w for w in _walk(self.ov.body) if _label_text(w) == "去 DSH 处理"]
         self.assertTrue(buttons, "复盘里应有「去 DSH 处理」")
         rows = effects_pending.load_pending(self.pending)
-        with mock.patch("hsai.dsh_bridge.copy_to_clipboard", return_value=True) as copied, \
-                mock.patch("hsai.dsh_bridge.launch", return_value=(True, "已启动")) as launched:
+        with mock.patch("hsai.dsh_bridge.launch", return_value=(True, "已启动")) as launched:
             self.ov._open_dsh_for_pending(rows)
-        self.assertTrue(copied.called)
-        prompt = copied.call_args[0][1]
-        self.assertIn("神秘法术", prompt)
         self.assertTrue(launched.called)
+        prompt = launched.call_args.kwargs["prompt"]
+        self.assertIn("神秘法术", prompt)
+        self.assertEqual(launched.call_args.kwargs["workspace_path"], str(Path(__file__).resolve().parent.parent))
 
 
 class FinishGameWritesPendingTest(unittest.TestCase):

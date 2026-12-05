@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hearthstone AI Bridge",
+    "description": "Opens a session in the matching workspace and prefills pending card-effect prompts sent by the local Hearthstone assistant."
+  }
+}

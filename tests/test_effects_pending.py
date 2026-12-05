@@ -125,8 +125,30 @@ class DshBridgeTest(unittest.TestCase):
         opened.assert_called_once()
         self.assertIn("1234", msg)
 
-    def test_clipboard_failure_is_tolerated(self) -> None:
-        self.assertFalse(dsh_bridge.copy_to_clipboard(object(), "x"))
+    def test_launch_with_prompt_writes_bridge_file(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="_test-bridge-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
+        request_file = tmp / "hsai-bridge-request.json"
+        with mock.patch.object(dsh_bridge, "REQUEST_FILE", request_file), \
+                mock.patch.object(dsh_bridge, "cli_path", return_value=Path("dsh")), \
+                mock.patch.object(dsh_bridge, "_port_free", return_value=False), \
+                mock.patch.object(dsh_bridge.webbrowser, "open"):
+            ok, msg = dsh_bridge.launch(1234, prompt="神秘法术待补", workspace_path=str(tmp))
+        self.assertTrue(ok)
+        self.assertTrue(request_file.exists())
+        data = json.loads(request_file.read_text(encoding="utf-8"))
+        self.assertEqual(data["prompt"], "神秘法术待补")
+        self.assertEqual(data["path"], str(tmp))
+        self.assertTrue(data["id"])
+        self.assertIn("已交给 DSH", msg)
+
+    def test_queue_request_failure_is_tolerated(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="_test-bridge-fail-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
+        blocker = tmp / "parent-is-a-file"
+        blocker.write_text("", encoding="utf-8")
+        with mock.patch.object(dsh_bridge, "REQUEST_FILE", blocker / "x" / "f.json"):
+            self.assertFalse(dsh_bridge.queue_request("x", "y"))
 
 
 if __name__ == "__main__":

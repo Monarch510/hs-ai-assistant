@@ -8,6 +8,7 @@ import json
 
 from . import cards as cards_mod
 from . import dsh_bridge, effects_pending
+from .paths import ROOT
 from .ui_theme import FONT, GOLD, MUTED, PANEL, TEXT, TEXT_SOFT
 
 
@@ -117,13 +118,8 @@ class ReviewPanel:
         return getattr(ui, "EFFECTS_PENDING_JSONL", effects_pending.PENDING_PATH)
 
     def _open_dsh_for_pending(self, rows) -> None:
-        """把清单和 prompt 放进剪贴板，再起 DSH 窗口。不改任何解析规则。"""
+        """把清单交给 DSH（桥接文件 + 起窗口），在对应工作区开会话。不改解析规则。"""
         prompt = effects_pending.build_prompt(rows)
-        copied = dsh_bridge.copy_to_clipboard(self.root, prompt)
-        ok, msg = dsh_bridge.launch()
-        if copied:
-            msg += "；清单已复制，粘进对话框即可"
-        else:
-            msg += "；清单见 data/effects_pending.jsonl"
+        _ok, msg = dsh_bridge.launch(prompt=prompt, workspace_path=str(ROOT))
         self._log(f"未建模的牌交给 DSH：{msg}")
         self._last_sig = None      # 下一帧重画，把启动结果写回那一行
