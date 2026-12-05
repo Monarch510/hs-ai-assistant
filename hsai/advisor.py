@@ -19,6 +19,7 @@ from typing import Any
 
 from . import cards as cards_mod
 from . import decks as decks_mod
+from . import effects_pending
 from . import model as model_mod
 from . import mulligan, policy, tag_rules
 from . import review as review_mod
@@ -236,6 +237,8 @@ class Advisor:
         self.learned_count = 0
         self.last_findings: list[str] = []
         self._issues: list[str] = []
+        # 待补清单的落点。测试把它改道到临时目录，所以必须走属性而不是模块常量
+        self.pending_path: Path = effects_pending.PENDING_PATH
         self._unknown_turn_seen: set[int] = set()
 
     def _reload_deck(self) -> None:
@@ -752,6 +755,13 @@ class Advisor:
         )
         review_mod.append_game(rec)
         self.last_findings = review_mod.summarize(rec.as_dict())
+        # 认不出的牌攒成交给人工的清单；这里只记录，绝不自动改 effects.json
+        try:
+            effects_pending.append_pending(
+                list(getattr(st, "unmodelled", [])), self.cards,
+                getattr(self, "pending_path", effects_pending.PENDING_PATH))
+        except OSError:
+            pass
         try:
             import json as _json
 

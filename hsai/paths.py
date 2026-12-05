@@ -47,6 +47,10 @@ META_BACKUP_DIR = DATA_DIR / "meta_backup"
 META_JSON = DATA_DIR / "meta.json"
 OUR_DECK_JSON = DATA_DIR / "our_deck.json"          # deck mine 登记的自己卡组
 
+# 引擎认不出的牌：局末追加一行（牌名 + 卡面全文），攒着等人工过一遍。
+# 只记录不改 effects.json —— 运行时自动补规则会让「哪局哪条」查不清。
+EFFECTS_PENDING_JSONL = DATA_DIR / "effects_pending.jsonl"
+
 OBSERVATIONS_JSONL = DATA_DIR / "observations.jsonl"   # 每局的职业/已见牌/胜负
 GAMES_JSONL = DATA_DIR / "games.jsonl"                 # 完整对局记录
 LAST_REVIEW_JSON = DATA_DIR / "last_review.json"       # 上一局复盘（窗口收起时显示）

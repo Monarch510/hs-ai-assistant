@@ -7,6 +7,7 @@ import tkinter as tk
 import json
 
 from . import cards as cards_mod
+from . import dsh_bridge, effects_pending
 from .ui_theme import FONT, GOLD, MUTED, PANEL, TEXT, TEXT_SOFT
 
 
@@ -60,6 +61,7 @@ class ReviewPanel:
             tk.Label(inner, text=str(line), bg=PANEL, fg=TEXT_SOFT,
                      font=(FONT, self.font_size - 1), anchor="w", justify="left",
                      wraplength=self.width - 46).pack(fill="x", pady=1)
+        self._render_pending_line(inner)
         # 被标「不赞同」的回合，AI 给出的教训 + 规则建议
         for item in (getattr(self, "_feedback_items", []) or [])[:3]:
             tk.Label(inner, text="不赞同复盘：" + str(item.get("lesson") or ""),
@@ -88,3 +90,40 @@ class ReviewPanel:
                  font=(FONT, self.font_size - 3), anchor="w").pack(fill="x", pady=(6, 0))
         self.collapsed = False
         self._render_collapsed()      # 必须调用：它负责把 panel 真正 pack 上去
+
+    def _render_pending_line(self, parent) -> None:
+        """待补规则的牌：一行计数 + 一个「去 DSH 处理」。
+
+        明细不在这儿展开 —— 一行一张牌会把复盘挤满，而且看的人先要知道「有几张」。
+        """
+        try:
+            rows = effects_pending.load_pending(self._pending_path())
+        except OSError:
+            rows = []
+        if not rows:
+            return
+        row = tk.Frame(parent, bg=PANEL)
+        row.pack(fill="x", pady=(4, 0))
+        tk.Label(row, text=f"有 {len(rows)} 张牌的效果引擎认不出", bg=PANEL, fg="#e3b341",
+                 font=(FONT, self.font_size - 2), anchor="w").pack(side="left")
+        btn = tk.Label(row, text="去 DSH 处理", bg=PANEL, fg=GOLD, cursor="hand2",
+                       font=(FONT, self.font_size - 2, "bold"))
+        btn.pack(side="right", padx=(6, 0))
+        btn.bind("<Button-1>", lambda _e: self._open_dsh_for_pending(rows))
+
+    def _pending_path(self):
+        """待补清单落点。测试在 ui 模块上改道，所以运行时回查。"""
+        from . import ui
+        return getattr(ui, "EFFECTS_PENDING_JSONL", effects_pending.PENDING_PATH)
+
+    def _open_dsh_for_pending(self, rows) -> None:
+        """把清单和 prompt 放进剪贴板，再起 DSH 窗口。不改任何解析规则。"""
+        prompt = effects_pending.build_prompt(rows)
+        copied = dsh_bridge.copy_to_clipboard(self.root, prompt)
+        ok, msg = dsh_bridge.launch()
+        if copied:
+            msg += "；清单已复制，粘进对话框即可"
+        else:
+            msg += "；清单见 data/effects_pending.jsonl"
+        self._log(f"未建模的牌交给 DSH：{msg}")
+        self._last_sig = None      # 下一帧重画，把启动结果写回那一行

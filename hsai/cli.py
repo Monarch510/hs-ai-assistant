@@ -40,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("cards", help="卡牌库")
     c.add_argument("--update", action="store_true")
     c.add_argument("--search", default="")
+    c.add_argument("--pending", action="store_true",
+                   help="列出引擎认不出的牌（data/effects_pending.jsonl）")
     c.set_defaults(func=cmd_cards)
 
     m = sub.add_parser("meta", help="卡组原型库")

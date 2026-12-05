@@ -28,7 +28,8 @@ from . import cards as cards_mod
 from .cards import CardDB
 from .live import SourceManager
 from .paths import (
-    ADVICE_FEEDBACK_JSONL, ADVICE_LOG_JSONL, DATA_DIR, LAST_REVIEW_JSON, WINDOW_JSON,
+    ADVICE_FEEDBACK_JSONL, ADVICE_LOG_JSONL, DATA_DIR, EFFECTS_PENDING_JSONL,
+    LAST_REVIEW_JSON, WINDOW_JSON,
 )
 from .state import GameState
 from .ui_ai import AiWorkers
