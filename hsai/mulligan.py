@@ -60,7 +60,7 @@ CLASS_STYLE: dict[str, tuple[list[str], str]] = {
 }
 CONTROL_TAGS = {"控制", "清场", "后期", "护甲", "治疗"}
 
-KEEP_THRESHOLD = 55.0
+KEEP_THRESHOLD = 60.0
 
 # 动态标签权重的缩放：单牌标签权重和一般 1~4，×3 后附加分约 3~12 分。
 # 极端局面（斩杀信号 + 多标签牌）可能超过 15，所以整项再钳一次，保证附加分落在
@@ -237,7 +237,12 @@ def advise(
         if style_note:
             reasons.insert(0, style_note)
         if not reasons:
-            reasons.append("费用曲线尚可" if action == "keep" else "起手偏贵或作用有限")
+            # 一张牌一条理由，得说清是「几费」这件事在起作用；
+            # 三张牌都给同一句「费用曲线尚可」等于什么都没解释。
+            reasons.append(
+                f"{card.cost} 费，起手留着不亏" if action == "keep"
+                else f"{card.cost} 费起手偏重，换掉更稳"
+            )
         entries.append(
             MulliganEntry(card.id, card.name, card.cost, action, score, "；".join(reasons[:3]))
         )

@@ -25,7 +25,7 @@ EXPECTED_A = [
      "reason": "对快攻要有前期场面；单解能处理对方前期核心；同名牌留一张就够"},
     {"id": "CORE_CS2_179", "name": "森金持盾卫士", "cost": 4, "action": "keep", "score": 62,
      "reason": "嘲讽能挡住打脸"},
-    {"id": "CORE_CS2_029", "name": "火球术", "cost": 4, "action": "keep", "score": 59,
+    {"id": "CORE_CS2_029", "name": "火球术", "cost": 4, "action": "toss", "score": 59,
      "reason": "单解能处理对方前期核心"},
     {"id": "CORE_CS2_028", "name": "暴风雪", "cost": 6, "action": "toss", "score": 18,
      "reason": "对快攻，高费牌起手太拖；清场虽好，但这个费用起手会卡死"},
