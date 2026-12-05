@@ -40,7 +40,8 @@ from .ui_text import _fmt_weight, _weight_summary, hud_row  # noqa: F401
 from .ui_theme import (  # noqa: F401
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, COLLAPSED_H, DEFAULT_COLLAPSED,
     DEFAULT_FONT_SIZE, DEFAULT_WIDTH, DECK_VISIBLE_ROWS, DECK_WIDTH, FONT, FONT_MAX,
-    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MULL_WIDTH, MUTED, PANEL, PANEL_HI, RARITY_COLOR,
+    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MULL_BOX_GAP, MULL_BOX_W,
+    MULL_COUNT, MUTED, PANEL, PANEL_HI, RARITY_COLOR,
     RARITY_EDGE, RED, RED_HI, TEXT, TEXT_SOFT, TYPE_COLOR, WEIGHT_REASON_WORDS,
     WEIGHT_TOP_N, YELLOW, mix_color, pulse,
 )
@@ -71,17 +72,26 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self.width = _as_int(saved.get("w", DEFAULT_WIDTH), DEFAULT_WIDTH, 120) if same_layout else DEFAULT_WIDTH
         # 右窗固定比左窗窄，不进 window.json：行内只放费用/名称/抽取率，够用
         self.deck_width = DECK_WIDTH
-        # 起手预留牌窗的宽度，也不进 window.json：比牌库宽，放得下得分/理由
-        self.mull_width = MULL_WIDTH
         # 两窗各自记住摆位：布局版本变了就回到默认，位置各自独立，互不牵连
         # 左窗(其他信息)=root x40，右窗(牌库剩余)=Toplevel；对手预判已并进左窗的对战信息
         self._deck_pos = (_as_int(saved.get("right_x", 580), 580),
                           _as_int(saved.get("right_y", 60), 60)) if same_layout else (580, 60)
-        self._mull_needed = False     # 起手阶段才显示留牌窗
-        self._last_mull_geom: tuple | None = None
-        # 留牌窗默认摆屏幕中间偏下：先记存下来的值，-1 表示没有/旧布局，建窗时再按屏幕算
-        self._mull_pos = (_as_int(saved.get("mull_x", -1), -1),
-                          _as_int(saved.get("mull_y", -1), -1)) if same_layout else (-1, -1)
+        # 起手留牌：一张牌一扇小窗，宽度固定，也不进 window.json
+        self.mull_width = MULL_BOX_W
+        # 起手阶段才显示留牌小窗
+        self._mull_needed = False
+        self._mull_boxes_used = 0
+        # 本局是否真的见过留牌阶段：见过之后离场就收，别再兜底常驻
+        self._mull_seen_in_mulligan = False
+        self._last_mull_geoms: dict[str, tuple] = {}
+        # 四扇窗各自记位置：布局版本变了就回默认，建窗时再按屏幕算
+        self._mull_pos: list[list[int]] = []
+        for i in range(MULL_COUNT):
+            if same_layout:
+                self._mull_pos.append([_as_int(saved.get(f"mull{i}_x", -1), -1),
+                                       _as_int(saved.get(f"mull{i}_y", -1), -1)])
+            else:
+                self._mull_pos.append([-1, -1])
         self._close_widgets: set = set()   # _make_close 造的按钮，拖动时要放行
         self._panes: dict[str, dict] = {}
         self._last_sig: tuple | None = None
@@ -197,43 +207,54 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self._bind_drag_everywhere()
 
     def _build_panes(self) -> None:
-        """右窗（牌库剩余）是一个独立 Toplevel；左窗就是 root 本身。
+        """卫星窗：右窗（牌库剩余）+ 四扇留牌小窗；左窗就是 root 本身。
 
         属性名 self.body/panel/pos 保持指向左窗 —— 大量测试直接读这些字段，
         不能让它们改指卫星窗。卫星窗统一用 _panes 查。
         标题故意不叫「炉石 AI 助手」：单实例互斥靠 FindWindowW 按标题抓主窗，
         撞名会把卫星窗当成主窗提到最前。
         """
-        # 留牌窗没有存过位置就按屏幕中间偏下摆（选牌卡就在那一带），别写死分辨率
+        self._make_pane("deck", "牌库剩余", self._deck_pos, closable=True)
+        # 起手四张牌各占一扇窄窗，横着并排贴在选牌卡下面：
+        # 一整条写四行时压在「确认」上，也看不出哪句结论对应哪张牌。
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
-        mull_x, mull_y = self._mull_pos
-        if mull_x < 0 or mull_y < 0:
-            mull_x, mull_y = int(sw * 0.40), int(sh * 0.57)
-        self._mull_pos = (mull_x, mull_y)
-        for key, title, pos in (("deck", "牌库剩余", self._deck_pos),
-                                ("mull", "留牌建议", self._mull_pos)):
-            win = tk.Toplevel(self.root)
-            win.withdraw()                 # 待机时收起，检测到对局再显示
-            win.title(f"炉石 AI · {title}")
-            win.overrideredirect(True)
-            win.attributes("-topmost", True)
-            win.attributes("-alpha", self.alpha)
-            win.configure(bg=BG)
-            top = tk.Frame(win, bg=PANEL_HI, height=30)
-            top.pack(fill="x")
-            close_btn, close_label = self._make_close(top, side="left")
-            label = tk.Label(top, text=title, bg=PANEL_HI, fg=GOLD,
-                             font=(FONT, 10, "bold"), anchor="w", padx=8)
-            label.pack(side="left", fill="both", expand=True)
-            # 和主窗同款：标题带下压金线，右窗才有「卡牌库」那种分层的分量
-            tk.Frame(win, bg=GOLD, height=1).pack(fill="x")
-            body = tk.Frame(win, bg=BG, padx=10, pady=8)
-            body.pack(fill="both", expand=True)
-            win.bind("<Button-3>", self._popup_menu)
-            self._panes[key] = {"win": win, "top": top, "body": body, "pos": list(pos)}
+        total_w = MULL_COUNT * MULL_BOX_W + (MULL_COUNT - 1) * MULL_BOX_GAP
+        base_x = max(0, (sw - total_w) // 2)
+        base_y = int(sh * 0.57)
+        for i in range(MULL_COUNT):
+            x, y = self._mull_pos[i]
+            if x < 0 or y < 0:
+                x = base_x + i * (MULL_BOX_W + MULL_BOX_GAP)
+                y = base_y
+            self._mull_pos[i] = [x, y]
+            self._make_pane(f"mull{i}", "留牌建议", (x, y), closable=False)
         # 主窗在 _build_panes 前已应用过 bg_mode，新窗要补一次才不会挡住游戏
         self._apply_bg_mode()
+
+    def _make_pane(self, key: str, title: str, pos, *, closable: bool) -> None:
+        win = tk.Toplevel(self.root)
+        win.withdraw()                 # 待机时收起，检测到对局再显示
+        win.title(f"炉石 AI · {title}")
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.attributes("-alpha", self.alpha)
+        win.configure(bg=BG)
+        top = tk.Frame(win, bg=PANEL_HI, height=30)
+        top.pack(fill="x")
+        if closable:
+            self._make_close(top, side="left")
+        label = tk.Label(top, text=title, bg=PANEL_HI, fg=GOLD,
+                         font=(FONT, 10, "bold"), anchor="w", padx=8)
+        label.pack(side="left", fill="both", expand=True)
+        # 和主窗同款：标题带下压金线，右窗才有「卡牌库」那种分层的分量
+        tk.Frame(win, bg=GOLD, height=1).pack(fill="x")
+        body = tk.Frame(win, bg=BG, padx=6, pady=6)
+        body.pack(fill="both", expand=True)
+        win.bind("<Button-3>", self._popup_menu)
+        # 留牌小窗不挂关闭按钮：它自己会在选完牌后消失，四个 × 反而碍事
+        self._panes[key] = {"win": win, "top": top, "body": body,
+                            "label": label, "pos": list(pos), "closable": closable}
 
     def _make_close(self, parent: tk.Widget, side: str = "right") -> tuple[tk.Frame, tk.Label]:
         """做一个「一看就是关闭按钮」的方块：深红底 + 白叉，悬停变亮。
@@ -348,7 +369,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         try:
             sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
             pane_width = {"left": self.width, "deck": self.deck_width,
-                          "mull": self.mull_width}.get(key, self.width)
+                          }.get(key, self.mull_width if key.startswith("mull") else self.width)
             x = max(-pane_width + 60, min(event.x_root - self._drag_dx, sw - 60))
             y = max(-10, min(event.y_root - self._drag_dy, sh - COLLAPSED_H))
             if key == "left":
@@ -371,19 +392,29 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
                 x, y = self.pos
             if key == "left":
                 self.pos = (x, y)
+            elif key.startswith("mull"):
+                idx = self._mull_index(key)
+                if 0 <= idx < len(self._mull_pos):
+                    self._mull_pos[idx] = [x, y]
             else:
                 self._panes[key]["pos"] = [x, y]
             self._persist()
 
+    @staticmethod
+    def _mull_index(key: str) -> int:
+        try:
+            return int(key[len("mull"):])
+        except ValueError:
+            return -1
+
     def _fit_pane(self, key: str) -> None:
-        """按内容高度重排右窗，逻辑和左窗 _apply_geometry 一致。"""
+        """按内容高度重排卫星窗，逻辑和左窗 _apply_geometry 一致。"""
         if key == "left":
             self._apply_geometry()
             return
         pane = self._panes[key]
         win = pane["win"]
-        width = self.mull_width if key == "mull" else self.deck_width
-        last_attr = "_last_mull_geom" if key == "mull" else "_last_pane_geom"
+        width = self.deck_width if key == "deck" else self.mull_width
         try:
             win.update_idletasks()
             h = max(96, win.winfo_reqheight() + 2)
@@ -395,22 +426,31 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
                 y = max(0, screen_h - 6 - h)
             # 与左窗同款节流：尺寸没变、或只是几像素高度抖动就不重排
             geom = (width, h, x, y)
-            last = getattr(self, last_attr, None)
+            last = self._last_mull_geoms.get(key) if key != "deck" else getattr(self, "_last_pane_geom", None)
             if geom != last and not self._stable_geom(geom, last):
                 win.geometry(f"{width}x{h}+{x}+{y}")
-                setattr(self, last_attr, geom)
+                if key == "deck":
+                    self._last_pane_geom = geom
+                else:
+                    self._last_mull_geoms[key] = geom
         except tk.TclError:
             pass
 
     def _sync_panes_visibility(self) -> None:
         """待机收起时卫星窗一起隐去，只留左窗细条；对局中一起展开。
 
-        留牌窗例外：有留牌建议才露出，建议被清掉就自动隐藏，别整局挂在选牌位挡着。
+        留牌小窗例外：有留牌建议才露出，而且只露前 N 扇（N = 这局起手几张），
+        建议被清掉就全部自动隐藏，别整局挂在选牌位挡着。
         """
         show = not self.collapsed
+        used = getattr(self, "_mull_boxes_used", 0)
         for key, pane in self._panes.items():
             try:
-                visible = show and (key != "mull" or getattr(self, "_mull_needed", False))
+                if key.startswith("mull"):
+                    idx = self._mull_index(key)
+                    visible = show and getattr(self, "_mull_needed", False) and 0 <= idx < used
+                else:
+                    visible = show
                 if visible:
                     pane["win"].deiconify()
                     pane["win"].attributes("-topmost", True)
@@ -445,16 +485,22 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         # 拖动改的是 _panes 里的 pos，写盘前先同步回 _deck_pos
         if "deck" in self._panes:
             self._deck_pos = tuple(self._panes["deck"]["pos"])
-        if "mull" in self._panes:
-            self._mull_pos = tuple(self._panes["mull"]["pos"])
+        for key in self._panes:
+            if key.startswith("mull"):
+                idx = self._mull_index(key)
+                if 0 <= idx < len(self._mull_pos):
+                    self._mull_pos[idx] = list(self._panes[key]["pos"])
         data = _load_state()
         data.update({
             "x": self.pos[0], "y": self.pos[1], "w": self.width, "layout": LAYOUT_VERSION,
             "alpha": self.alpha, "font_size": self.font_size, "collapsed": self.collapsed,
             "bg_mode": self.bg_mode,
             "right_x": self._deck_pos[0], "right_y": self._deck_pos[1],
-            "mull_x": self._mull_pos[0], "mull_y": self._mull_pos[1],
         })
+        for i in range(MULL_COUNT):
+            pos = self._mull_pos[i] if i < len(self._mull_pos) else [-1, -1]
+            data[f"mull{i}_x"] = pos[0]
+            data[f"mull{i}_y"] = pos[1]
         _save_state(data)
 
     def _popup_menu(self, event: tk.Event) -> None:
@@ -601,6 +647,8 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             self._last_review = None             # 上局复盘不再常驻
             self._review_deadline = None         # 展示窗口按局清零
             self._last_review_shown = False      # 局末回到待机时重画一次复盘
+            self._mull_seen_in_mulligan = False  # 新局重新判断有没有留牌阶段
+            self._mull_boxes_used = 0
 
         # 清零之后再写：新局第 1 回合的候选动作不能被自己的清零抹掉
         _acts = snap.get("actions") or []

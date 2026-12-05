@@ -157,9 +157,9 @@ class Widgets:
             self.root.update_idletasks()
             self._apply_geometry()
             if hasattr(self, "_panes"):
-                self._fit_pane("deck")
-                if "mull" in self._panes:
-                    self._fit_pane("mull")
+                for key in self._panes:
+                    if key != "left":
+                        self._fit_pane(key)
         except tk.TclError:
             pass
         finally:

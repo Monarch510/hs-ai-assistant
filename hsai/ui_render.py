@@ -14,7 +14,7 @@ from .state_types import _clean_text
 from .ui_text import _weight_summary, hud_row
 from .ui_theme import (
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, DECK_VISIBLE_ROWS, FONT, GOLD,
-    GREEN, MUTED, PANEL, PANEL_HI, RARITY_COLOR, RARITY_EDGE, RED, RED_HI, TEXT,
+    GREEN, MULL_COUNT, MUTED, PANEL, PANEL_HI, RARITY_COLOR, RARITY_EDGE, RED, RED_HI, TEXT,
     TEXT_SOFT, TYPE_COLOR, YELLOW,
 )
 
@@ -203,9 +203,11 @@ class Renderer:
         if panes and rebuild_deck:
             for child in panes["deck"]["body"].winfo_children():
                 child.destroy()
-        if panes and rebuild_mull and "mull" in panes:
-            for child in panes["mull"]["body"].winfo_children():
-                child.destroy()
+        if panes and rebuild_mull:
+            for key in panes:
+                if key.startswith("mull"):
+                    for child in panes[key]["body"].winfo_children():
+                        child.destroy()
         # 左窗控件换了，动效目标跟着失效；右窗没重建的话，它的动效目标还有效，留着
         if hasattr(self, "_fx_targets"):
             deck_win = panes["deck"]["win"] if panes else None
@@ -288,12 +290,23 @@ class Renderer:
         if rebuild_deck or not panes:
             self._render_in_pane("deck", self._render_deck, snap.get("deck") or {})
 
-        # 留牌建议画到独立窗（屏幕中间偏下），左窗不再展示。
-        # 有建议就露出——既含真正的留牌阶段，也含「客户端晚给手牌、进对局后补的那次」兜底。
-        self._mull_needed = bool(mull_advice)
-        if panes and "mull" in panes and self._mull_needed:
-            if rebuild_mull or not panes["mull"]["body"].winfo_children():
-                self._render_in_pane("mull", self._render_mulligan, mul)
+        # 留牌建议：一张牌一扇小窗，横着并排贴在选牌卡下面，左窗不再展示。
+        # 选完牌（离开留牌阶段）就自动收起，别挂在选牌位上挡着。
+        # 兜底那次例外：客户端留牌阶段不给手牌 id，进对局才补出来，
+        # 那时还没见过留牌阶段，得让它露出来，否则这些客户端一张建议都看不到。
+        if phase == "mulligan" and mull_advice:
+            self._mull_seen_in_mulligan = True
+        self._mull_needed = bool(mull_advice) and (
+            phase == "mulligan" or not getattr(self, "_mull_seen_in_mulligan", False))
+        self._mull_boxes_used = min(len(mull_advice), MULL_COUNT) if self._mull_needed else 0
+        if panes and self._mull_needed:
+            for i in range(self._mull_boxes_used):
+                key = f"mull{i}"
+                if key not in panes:
+                    continue
+                if rebuild_mull or not panes[key]["body"].winfo_children():
+                    row = mull_advice[i]
+                    self._render_in_pane(key, lambda r: self._render_mull_card(r), row)
         self._sync_panes_visibility()
 
         # 以下都是「参考性」信息，默认折叠，靠后放，别挤掉要动手的块
@@ -757,40 +770,30 @@ class Renderer:
                  bg=PANEL, fg=GOLD if cthun.get("tripled") else MUTED,
                  font=(FONT, self.font_size - 3), anchor="w").pack(fill="x")
 
-    def _render_mulligan(self, mul: dict[str, Any]) -> None:
-        rows = mul.get("advice") or []
-        if not rows:
-            return
-        # 独立窗顶栏已经写着「留牌建议」，这里不再套一个同名可折叠区块：
-        # 一旦 window.json 存过折叠状态，整块牌都被藏起来，窗看着就是空的。
-        inner = tk.Frame(self.body, bg=BG)
-        inner.pack(fill="x", pady=(2, 0))
-        # 起手牌在游戏里是并排的三四张：这里也横着排成列，一列对一张牌，
-        # 留/换落在它自己正下方，不用在竖排的行里数到第几张。
-        col_w = max(64, (self.mull_width - 12) // len(rows))
-        text_w = max(48, col_w - 14)
-        for r in rows:
-            keep = r.get("action") == "keep"
-            card = tk.Frame(inner, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
-            card.pack(side="left", fill="both", expand=True, padx=2, pady=2)
-            top = tk.Frame(card, bg=PANEL)
-            top.pack(fill="x", padx=3, pady=(2, 0))
-            tk.Label(top, text=f"{r.get('cost', '?')}", bg="#21262d", fg=BLUE,
-                     font=(FONT, self.font_size - 3), width=2).pack(side="left", padx=(0, 2))
-            tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
-                     font=(FONT, self.font_size - 3)).pack(side="right")
-            tk.Label(card, text=r.get("name") or "?", bg=PANEL, fg=TEXT,
-                     font=(FONT, self.font_size - 1, "bold"), anchor="w", justify="left",
-                     wraplength=text_w).pack(fill="x", padx=3)
-            # 每张牌只给一个结论：留 或 换，不把两个选项都摆出来
-            tk.Label(card, text="留" if keep else "换", bg=PANEL,
-                     fg=GREEN if keep else RED,
-                     font=(FONT, self.font_size, "bold"), anchor="w").pack(
-                fill="x", padx=3)
-            if r.get("reason"):
-                tk.Label(card, text=r["reason"], bg=PANEL, fg=MUTED,
-                         font=(FONT, self.font_size - 3), anchor="w", justify="left",
-                         wraplength=text_w).pack(fill="x", padx=3, pady=(0, 3))
+    def _render_mull_card(self, r: dict[str, Any]) -> None:
+        """一扇留牌小窗只放这一张牌的结论：费用/名称/留或换/理由，自上而下读。"""
+        keep = r.get("action") == "keep"
+        inner = tk.Frame(self.body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+        inner.pack(fill="both", expand=True)
+        top = tk.Frame(inner, bg=PANEL)
+        top.pack(fill="x", padx=3, pady=(3, 0))
+        tk.Label(top, text=f"{r.get('cost', '?')}", bg="#21262d", fg=BLUE,
+                 font=(FONT, self.font_size - 3), width=2).pack(side="left", padx=(0, 2))
+        tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
+                 font=(FONT, self.font_size - 3)).pack(side="right", padx=(0, 2))
+        text_w = max(48, self.mull_width - 24)
+        tk.Label(inner, text=r.get("name") or "?", bg=PANEL, fg=TEXT,
+                 font=(FONT, self.font_size - 1, "bold"), anchor="w", justify="left",
+                 wraplength=text_w).pack(fill="x", padx=3)
+        # 每张牌只给一个结论：留 或 换，不把两个选项都摆出来
+        tk.Label(inner, text="留" if keep else "换", bg=PANEL,
+                 fg=GREEN if keep else RED,
+                 font=(FONT, self.font_size, "bold"), anchor="w").pack(
+            fill="x", padx=3)
+        if r.get("reason"):
+            tk.Label(inner, text=r["reason"], bg=PANEL, fg=MUTED,
+                     font=(FONT, self.font_size - 3), anchor="w", justify="left",
+                     wraplength=text_w).pack(fill="x", padx=3, pady=(0, 3))
 
     def _disagree_button(self, parent, turn: int) -> None:
         """建议行末尾的「不赞同」标记：点一下标红，再点取消。"""

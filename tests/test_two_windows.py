@@ -51,7 +51,8 @@ class _Case(unittest.TestCase):
 
 class PaneStructureTest(_Case):
     def test_only_deck_pane_exists(self) -> None:
-        self.assertEqual(set(self.ov._panes), {"deck", "mull"})
+        # 留牌建议是四扇小窗（mull0..mull3），牌库窗只此一扇
+        self.assertEqual(set(self.ov._panes), {"deck", "mull0", "mull1", "mull2", "mull3"})
         win = self.ov._panes["deck"]["win"]
         self.assertIsNot(win, self.ov.root)
         # 单实例互斥按「炉石 AI 助手」这个标题抓主窗，卫星窗不能撞名
