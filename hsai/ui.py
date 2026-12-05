@@ -40,7 +40,7 @@ from .ui_text import _fmt_weight, _weight_summary, hud_row  # noqa: F401
 from .ui_theme import (  # noqa: F401
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, COLLAPSED_H, DEFAULT_COLLAPSED,
     DEFAULT_FONT_SIZE, DEFAULT_WIDTH, DECK_VISIBLE_ROWS, DECK_WIDTH, FONT, FONT_MAX,
-    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MULL_BOX_GAP, MULL_BOX_W,
+    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MULL_BOX_W,
     MULL_COUNT, MUTED, PANEL, PANEL_HI, RARITY_COLOR,
     RARITY_EDGE, RED, RED_HI, TEXT, TEXT_SOFT, TYPE_COLOR, WEIGHT_REASON_WORDS,
     WEIGHT_TOP_N, YELLOW, mix_color, pulse,
@@ -84,14 +84,18 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         # 本局是否真的见过留牌阶段：见过之后离场就收，别再兜底常驻
         self._mull_seen_in_mulligan = False
         self._last_mull_geoms: dict[str, tuple] = {}
-        # 四扇窗各自记位置：布局版本变了就回默认，建窗时再按屏幕算
+        # 四扇窗各自记位置：布局版本变了就回默认，建窗时再按屏幕算。
+        # 拖动过的那扇 auto=False，之后屏幕分辨率变了也不动它自己的位置。
         self._mull_pos: list[list[int]] = []
+        self._mull_auto: list[bool] = []
         for i in range(MULL_COUNT):
             if same_layout:
-                self._mull_pos.append([_as_int(saved.get(f"mull{i}_x", -1), -1),
-                                       _as_int(saved.get(f"mull{i}_y", -1), -1)])
+                x = _as_int(saved.get(f"mull{i}_x", -1), -1)
+                y = _as_int(saved.get(f"mull{i}_y", -1), -1)
             else:
-                self._mull_pos.append([-1, -1])
+                x, y = -1, -1
+            self._mull_pos.append([x, y])
+            self._mull_auto.append(x < 0 or y < 0)
         self._close_widgets: set = set()   # _make_close 造的按钮，拖动时要放行
         self._panes: dict[str, dict] = {}
         self._last_sig: tuple | None = None
@@ -215,19 +219,18 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         撞名会把卫星窗当成主窗提到最前。
         """
         self._make_pane("deck", "牌库剩余", self._deck_pos, closable=True)
-        # 起手四张牌各占一扇窄窗，横着并排贴在选牌卡下面：
-        # 一整条写四行时压在「确认」上，也看不出哪句结论对应哪张牌。
+        # 起手四张牌各占一扇窄窗，各自对正上方那张牌的正下方。
+        # 实测 1920x1080 下四张起手牌的中心落在屏宽的 17%、37.5%、58%、78.5%，
+        # 小窗按同一组比例摆，一眼就能看出哪句结论属于哪张牌。
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
-        total_w = MULL_COUNT * MULL_BOX_W + (MULL_COUNT - 1) * MULL_BOX_GAP
-        base_x = max(0, (sw - total_w) // 2)
-        base_y = int(sh * 0.57)
         for i in range(MULL_COUNT):
+            if self._mull_auto[i]:
+                center_x = int(sw * (0.17 + 0.205 * i))
+                # 卡牌下沿约在屏高 54%，再往下就是「确认」按钮；
+                # 小窗从 56% 起，既在牌下面又不压确认。
+                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.56)]
             x, y = self._mull_pos[i]
-            if x < 0 or y < 0:
-                x = base_x + i * (MULL_BOX_W + MULL_BOX_GAP)
-                y = base_y
-            self._mull_pos[i] = [x, y]
             self._make_pane(f"mull{i}", "留牌建议", (x, y), closable=False)
         # 主窗在 _build_panes 前已应用过 bg_mode，新窗要补一次才不会挡住游戏
         self._apply_bg_mode()
@@ -396,6 +399,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
                 idx = self._mull_index(key)
                 if 0 <= idx < len(self._mull_pos):
                     self._mull_pos[idx] = [x, y]
+                    self._mull_auto[idx] = False   # 手动摆过就不再被自动对齐覆盖
             else:
                 self._panes[key]["pos"] = [x, y]
             self._persist()

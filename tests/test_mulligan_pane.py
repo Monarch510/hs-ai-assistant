@@ -23,7 +23,7 @@ prepare()
 
 import hsai.ui as ui_mod        # noqa: E402
 from hsai.ui import Overlay     # noqa: E402
-from hsai.ui_theme import LAYOUT_VERSION, MULL_BOX_GAP, MULL_BOX_W, MULL_COUNT  # noqa: E402
+from hsai.ui_theme import LAYOUT_VERSION, MULL_BOX_W, MULL_COUNT  # noqa: E402
 
 _MULL_KEYS = {f"mull{i}" for i in range(MULL_COUNT)}
 
@@ -86,9 +86,8 @@ class _Case(unittest.TestCase):
     def _default_pos(self, i: int) -> list[int]:
         sw = self.ov.root.winfo_screenwidth()
         sh = self.ov.root.winfo_screenheight()
-        total_w = MULL_COUNT * MULL_BOX_W + (MULL_COUNT - 1) * MULL_BOX_GAP
-        base_x = max(0, (sw - total_w) // 2)
-        return [base_x + i * (MULL_BOX_W + MULL_BOX_GAP), int(sh * 0.57)]
+        center_x = int(sw * (0.17 + 0.205 * i))
+        return [center_x - MULL_BOX_W // 2, int(sh * 0.56)]
 
 
 class PaneStructureTest(_Case):
@@ -109,12 +108,29 @@ class PaneStructureTest(_Case):
             self.assertIsNot(body, self.ov.body)
             self.assertIsNot(body, self._pane("deck")["body"])
 
-    def test_mull_panes_default_to_one_row_center_bottom(self) -> None:
+    def test_mull_panes_default_to_one_row_under_cards(self) -> None:
         for i, key in enumerate(sorted(_MULL_KEYS)):
             x, y = self._pane(key)["pos"]
             dx, dy = self._default_pos(i)
             self.assertAlmostEqual(x, dx, delta=2)
             self.assertAlmostEqual(y, dy, delta=2)
+
+    def test_mull_panes_spread_wide_enough_to_track_four_cards(self) -> None:
+        # 四扇窗要各自对正上面那张牌：第一扇和第四扇的中心至少隔开屏幕一半，
+        # 挤在中间一小条就对不上牌了（真实踩过）。
+        sw = self.ov.root.winfo_screenwidth()
+        first = self._pane("mull0")["pos"][0]
+        last = self._pane("mull3")["pos"][0]
+        self.assertGreaterEqual(last - first, int(sw * 0.5))
+
+    def test_dragged_pane_keeps_its_own_place(self) -> None:
+        # 手动摆过就不再被自动对齐覆盖；没动过的仍留在自动位置上
+        self._drag("mull2", 240, 900)
+        moved = list(self._pane("mull2")["pos"])
+        self.assertFalse(self.ov._mull_auto[2])
+        self.ov._fit_pane("mull2")
+        self.assertEqual(list(self._pane("mull2")["pos"]), moved)
+        self.assertTrue(self.ov._mull_auto[0])
 
     def test_mull_geometry_uses_its_own_width(self) -> None:
         self.assertEqual(self.ov.mull_width, MULL_BOX_W)
