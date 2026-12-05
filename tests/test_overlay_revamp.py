@@ -300,12 +300,14 @@ class RenderOrderTest(_Case):
     def test_mulligan_advice_goes_to_pane_in_mulligan_phase(self) -> None:
         snap = self._deck_snap()
         snap["phase"] = "mulligan"
-        snap["mulligan"] = {"advice": [{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]}
+        snap["mulligan"] = {"advice": [{"action": "keep", "name": "寒冰箭", "cost": 1,
+                                       "score": 80, "reason": "低费法术留着"}]}
         self.ov._render(snap)
         # 留牌建议移到独立小窗，左窗 body 不再有这个区块
         self.assertFalse(any("留牌建议" in t for t in _texts(self.ov.body)))
-        self.assertTrue(any("寒冰箭" in t for t in _texts(self.ov._panes["mull0"]["body"])))
-        self.assertTrue(any("留牌建议" in t for t in _texts(self.ov._panes["mull0"]["top"])))
+        self.assertTrue(any("低费法术留着" in t for t in _texts(self.ov._panes["mull0"]["body"])))
+        # 结论条贴在牌正下方，不再自带标题带
+        self.assertIsNone(self.ov._panes["mull0"]["top"])
 
     def test_prediction_title_carries_name_and_confidence(self) -> None:
         self.ov._render(self._deck_snap())

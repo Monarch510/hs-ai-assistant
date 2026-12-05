@@ -771,30 +771,21 @@ class Renderer:
                  font=(FONT, self.font_size - 3), anchor="w").pack(fill="x")
 
     def _render_mull_card(self, r: dict[str, Any]) -> None:
-        """一扇留牌小窗只放这一张牌的结论：费用/名称/留或换/理由，自上而下读。"""
+        """一条结论：留/换 + 理由，挤在一行里。
+
+        牌就在窗正上方，牌名和费用再抄一遍是多余的；一条窗只回答「这张换不换」。
+        """
         keep = r.get("action") == "keep"
-        inner = tk.Frame(self.body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
-        inner.pack(fill="both", expand=True)
-        top = tk.Frame(inner, bg=PANEL)
-        top.pack(fill="x", padx=3, pady=(3, 0))
-        # 费用徽章用牌库行同一套：亮一档的底 + 金数字，两处扫过去是同一种「宝石托」
-        tk.Label(top, text=f"{r.get('cost', '?')}", width=2, bg=PANEL_HI, fg=GOLD,
-                 font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(0, 2), pady=1)
-        tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
-                 font=(FONT, self.font_size - 3)).pack(side="right", padx=(0, 2))
-        text_w = max(48, self.mull_width - 24)
-        tk.Label(inner, text=r.get("name") or "?", bg=PANEL, fg=TEXT,
-                 font=(FONT, self.font_size - 1, "bold"), anchor="w", justify="left",
-                 wraplength=text_w).pack(fill="x", padx=3)
-        # 每张牌只给一个结论：留 或 换，不把两个选项都摆出来
-        tk.Label(inner, text="留" if keep else "换", bg=PANEL,
-                 fg=GREEN if keep else RED,
-                 font=(FONT, self.font_size, "bold"), anchor="w").pack(
-            fill="x", padx=3)
-        if r.get("reason"):
-            tk.Label(inner, text=r["reason"], bg=PANEL, fg=MUTED,
-                     font=(FONT, self.font_size - 3), anchor="w", justify="left",
-                     wraplength=text_w).pack(fill="x", padx=3, pady=(0, 3))
+        row = tk.Frame(self.body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+        row.pack(fill="both", expand=True)
+        tk.Label(row, text="留" if keep else "换", bg=PANEL,
+                 fg=GREEN if keep else RED, width=2,
+                 font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(2, 2))
+        reason = str(r.get("reason") or ("留着" if keep else "换掉"))
+        tk.Label(row, text=reason, bg=PANEL, fg=TEXT_SOFT,
+                 font=(FONT, self.font_size - 2), anchor="w", justify="left",
+                 wraplength=max(60, self.mull_width - 44)).pack(
+            side="left", fill="x", expand=True, padx=(0, 3))
 
     def _disagree_button(self, parent, turn: int) -> None:
         """建议行末尾的「不赞同」标记：点一下标红，再点取消。"""

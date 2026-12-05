@@ -224,23 +224,25 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         撞名会把卫星窗当成主窗提到最前。
         """
         self._make_pane("deck", "牌库剩余", self._deck_pos, closable=True)
-        # 起手四张牌各占一扇窄窗，各自对正上方那张牌的正下方。
-        # 实测（1920 宽下截图量牌心）四张起手牌的中心落在屏宽的 17.3%/38.6%/59.9%/81.1%，
-        # 小窗按同一组比例摆，一眼就能看出哪句结论属于哪张牌。
+        # 起手每张牌正下方挂一条结论，各自对正上方那张牌。
+        # 实测（1920 宽下截图量牌心）四张起手牌的中心落在屏宽的 17.3%/38.6%/59.9%/81.1%。
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
         for i in range(MULL_COUNT):
             if self._mull_auto[i]:
                 center_x = int(sw * (0.173 + 0.2127 * i))
                 # 卡牌下沿约在屏高 52%，再往下是「确认」按钮（约 73% 起）；
-                # 小窗从 60% 起，落在牌底的空白里，既不挡牌面也不压确认。
-                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.60)]
+                # 结论条从 53.5% 起，紧贴牌底，既不压牌面也不挡确认。
+                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.535)]
             x, y = self._mull_pos[i]
-            self._make_pane(f"mull{i}", "留牌建议", (x, y), closable=False)
+            self._make_pane(f"mull{i}", "留牌建议", (x, y), closable=False, bare=True)
         # 主窗在 _build_panes 前已应用过 bg_mode，新窗要补一次才不会挡住游戏
         self._apply_bg_mode()
 
-    def _make_pane(self, key: str, title: str, pos, *, closable: bool) -> None:
+    def _make_pane(self, key: str, title: str, pos, *,
+                   closable: bool, bare: bool = False) -> None:
+        """建一扇卫星窗。bare=True 不要标题带 —— 起手结论条只是一行字，
+        再压一条「留牌建议」在牌下面就成了四块多余的膏药。"""
         win = tk.Toplevel(self.root)
         win.withdraw()                 # 待机时收起，检测到对局再显示
         win.title(f"炉石 AI · {title}")
@@ -248,19 +250,21 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         win.attributes("-topmost", True)
         win.attributes("-alpha", self.alpha)
         win.configure(bg=BG)
-        top = tk.Frame(win, bg=PANEL_HI, height=30)
-        top.pack(fill="x")
-        if closable:
-            self._make_close(top, side="left")
-        label = tk.Label(top, text=title, bg=PANEL_HI, fg=GOLD,
-                         font=(FONT, 10, "bold"), anchor="w", padx=8)
-        label.pack(side="left", fill="both", expand=True)
-        # 和主窗同款：标题带下压金线，右窗才有「卡牌库」那种分层的分量
-        tk.Frame(win, bg=GOLD, height=1).pack(fill="x")
-        body = tk.Frame(win, bg=BG, padx=6, pady=6)
+        top = label = None
+        if not bare:
+            top = tk.Frame(win, bg=PANEL_HI, height=30)
+            top.pack(fill="x")
+            if closable:
+                self._make_close(top, side="left")
+            label = tk.Label(top, text=title, bg=PANEL_HI, fg=GOLD,
+                             font=(FONT, 10, "bold"), anchor="w", padx=8)
+            label.pack(side="left", fill="both", expand=True)
+            # 和主窗同款：标题带下压金线，右窗才有「卡牌库」那种分层的分量
+            tk.Frame(win, bg=GOLD, height=1).pack(fill="x")
+        pad = 3 if bare else 6
+        body = tk.Frame(win, bg=BG, padx=pad, pady=pad)
         body.pack(fill="both", expand=True)
         win.bind("<Button-3>", self._popup_menu)
-        # 留牌小窗不挂关闭按钮：它自己会在选完牌后消失，四个 × 反而碍事
         self._panes[key] = {"win": win, "top": top, "body": body,
                             "label": label, "pos": list(pos), "closable": closable}
 

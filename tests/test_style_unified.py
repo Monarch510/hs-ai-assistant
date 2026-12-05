@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 import unittest
 
-from hsai.ui_theme import GOLD, PANEL_HI
+from hsai.ui_theme import GOLD, GREEN, PANEL_HI, RED
 
 from tests.test_overlay_revamp import _Case, _label_text, _walk
 
@@ -99,18 +99,24 @@ class BadgeMatchesDeckTest(_Case):
         for badge in badges:
             self._assert_same_look(badge, look)
 
-    def test_mulligan_cost_badge_matches_deck_cost_badge(self) -> None:
-        look = self._deck_badge_look()
+    def test_mulligan_pane_keeps_verdict_colours(self) -> None:
+        # 留牌结论条只剩「留/换 + 理由」一行，不再抄牌名与费用；
+        # 但留/换的绿红色必须还是主窗那套，别自己另配一份。
         snap = copy.deepcopy(self.snap)
         snap["phase"] = "mulligan"
         snap["mulligan"] = {"advice": [{"action": "keep", "name": "寒冰箭",
-                                        "cost": 1, "score": 80, "reason": "低费"}]}
+                                        "cost": 1, "score": 80, "reason": "低费"},
+                                       {"action": "swap", "name": "火球术",
+                                        "cost": 4, "score": 20, "reason": "太贵"}]}
         self.ov._render(snap)
-        body = self.ov._panes["mull0"]["body"]
-        badges = [w for w in _walk(body) if _label_text(w) == "1"]
-        self.assertTrue(badges, "留牌窗要有费用徽章")
-        for badge in badges:
-            self._assert_same_look(badge, look)
+        seen = {t: str(_opt(w, "fg")).lower()
+                for w in _walk(self.ov._panes["mull0"]["body"])
+                for t in (_label_text(w),) if t in ("留", "换")}
+        self.assertEqual(seen.get("留"), GREEN.lower())
+        seen2 = {t: str(_opt(w, "fg")).lower()
+                 for w in _walk(self.ov._panes["mull1"]["body"])
+                 for t in (_label_text(w),) if t in ("留", "换")}
+        self.assertEqual(seen2.get("换"), RED.lower())
 
 
 if __name__ == "__main__":

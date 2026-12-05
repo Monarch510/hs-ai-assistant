@@ -1,9 +1,9 @@
-"""留牌建议独立小窗：一张起手牌一扇窗，横着排一行贴在选牌卡下面。
+"""留牌建议独立小窗：一张起手牌一扇窗，横着排一行贴在牌底。
 
 只验能自动验的：多了四扇 mull 窗、标题不撞单实例互斥用的主窗名、
-默认落在屏幕中间偏下并横向排开、每扇几何宽度用自己的 mull_width、
-拖动只动它自己、位置按窗各自 roundtrip、留牌内容画在对应窗里且左窗不再画、
-离开留牌阶段自动收起、不出牌不重建。像素/真机手感不测。
+默认落在牌底并横向排开、每扇几何宽度用自己的 mull_width、
+拖动只动它自己、位置按窗各自 roundtrip、留牌窗里只有「留/换 + 理由」一行、
+左窗不再画、离开留牌阶段自动收起、不出牌不重建。像素/真机手感不测。
 """
 
 from __future__ import annotations
@@ -88,7 +88,7 @@ class _Case(unittest.TestCase):
         sw = self.ov.root.winfo_screenwidth()
         sh = self.ov.root.winfo_screenheight()
         center_x = int(sw * (0.173 + 0.2127 * i))
-        return [center_x - MULL_BOX_W // 2, int(sh * 0.60)]
+        return [center_x - MULL_BOX_W // 2, int(sh * 0.535)]
 
 
 class PaneStructureTest(_Case):
@@ -196,12 +196,12 @@ class PersistTest(_Case):
 class RenderTest(_Case):
     def test_each_advice_goes_to_its_own_pane(self) -> None:
         self.ov._render(self._snap(advice=self._advice(3)))
-        self.assertTrue(any("寒冰箭" in t for t in _texts(self._pane("mull0")["body"])))
-        self.assertTrue(any("火球术" in t for t in _texts(self._pane("mull1")["body"])))
-        self.assertTrue(any("森金持盾卫士" in t for t in _texts(self._pane("mull2")["body"])))
-        # 一扇窗只放一张牌，别把三张都塞进第一扇
-        self.assertFalse(any("火球术" in t for t in _texts(self._pane("mull0")["body"])))
-        self.assertTrue(any("留牌建议" in t for t in _texts(self._pane("mull0")["top"])))
+        self.assertTrue(any("低费法术留着" in t for t in _texts(self._pane("mull0")["body"])))
+        self.assertTrue(any("太贵换掉" in t for t in _texts(self._pane("mull1")["body"])))
+        # 一扇窗只放一张牌的结论，别把三条理由都塞进第一扇
+        self.assertFalse(any("太贵换掉" in t for t in _texts(self._pane("mull0")["body"])))
+        # 结论条没有标题带：牌就在正上方，再压一条「留牌建议」是多余的膏药
+        self.assertIsNone(self._pane("mull0")["top"])
 
     def test_left_window_does_not_show_mulligan_advice(self) -> None:
         self.ov._render(self._snap(advice=self._advice(2)))
@@ -223,7 +223,7 @@ class RenderTest(_Case):
         # 对局得让它露出来，否则这些客户端根本看不到留牌建议。
         self.ov._render(self._snap(phase="playing", advice=self._advice(1)))
         self.assertTrue(self.ov._mull_needed)
-        self.assertTrue(any("寒冰箭" in t for t in _texts(self._pane("mull0")["body"])))
+        self.assertTrue(any("低费法术留着" in t for t in _texts(self._pane("mull0")["body"])))
 
     def test_leaving_mulligan_after_seen_closes_panes(self) -> None:
         # 见过留牌阶段就按用户要求：选完立刻收，兜底不再把窗挂在选牌位上。
@@ -249,29 +249,37 @@ class RenderTest(_Case):
 
 
 class CardVerdictTest(_Case):
-    """每张牌卡正下方只有自己的那一个结论：留 或 换，不把两个选项摆一起。"""
+    """每张牌卡正下方只有自己的那一条结论：留/换 + 理由，一行说完。"""
 
-    def test_verdict_and_reason_are_separate_lines(self) -> None:
+    def test_verdict_and_reason_share_one_line(self) -> None:
         self.ov._render(self._snap(advice=self._advice(2)))
         texts = _texts(self._pane("mull0")["body"]) + _texts(self._pane("mull1")["body"])
-        self.assertIn("寒冰箭", texts)
-        self.assertIn("火球术", texts)
         self.assertIn("低费法术留着", texts)
         self.assertIn("太贵换掉", texts)
+        # 牌就在窗正上方，牌名/费用再抄一遍是噪音
+        self.assertNotIn("寒冰箭", texts)
+        self.assertNotIn("火球术", texts)
         self.assertFalse(any(" · " in t for t in texts))
 
     def test_keep_card_shows_only_keep(self) -> None:
-        self.ov._render(self._snap(advice=[{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]))
+        self.ov._render(self._snap(advice=[{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80,
+                                          "reason": "低费法术留着"}]))
         texts = _texts(self._pane("mull0")["body"])
         # 每张牌只给一个结论：留的那张不该同时挂着「换」
         self.assertIn("留", texts)
         self.assertNotIn("换", texts)
 
     def test_swap_card_shows_only_swap(self) -> None:
-        self.ov._render(self._snap(advice=[{"action": "swap", "name": "火球术", "cost": 4, "score": 20}]))
+        self.ov._render(self._snap(advice=[{"action": "swap", "name": "火球术", "cost": 4, "score": 20,
+                                           "reason": "太贵换掉"}]))
         texts = _texts(self._pane("mull0")["body"])
         self.assertIn("换", texts)
         self.assertNotIn("留", texts)
+
+    def test_missing_reason_falls_back_to_verdict_word(self) -> None:
+        self.ov._render(self._snap(advice=[{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]))
+        # 没有理由时别留半行空白，给一句「留着」占位
+        self.assertIn("留着", _texts(self._pane("mull0")["body"]))
 
     def test_one_verdict_control_per_card(self) -> None:
         self.ov._render(self._snap(advice=self._advice(2)))
@@ -292,12 +300,12 @@ class CardVerdictTest(_Case):
 
     def test_collapsed_section_does_not_hide_mulligan_advice(self) -> None:
         # 独立窗的标题已经写着「留牌建议」，里面再套一个可折叠同名区块，
-        # 一旦 window.json 里存过折叠状态，牌卡就全被藏起来（真实踩过）。
+        # 一旦 window.json 里存过折叠状态，结论就全被藏起来（真实踩过）。
         self.ov._collapsed.add("留牌建议")
         self.ov._render(self._snap(advice=self._advice(1)))
         texts = _texts(self._pane("mull0")["body"])
-        self.assertIn("寒冰箭", texts)
         self.assertIn("留", texts)
+        self.assertIn("低费法术留着", texts)
 
 
 def _labelled(widget) -> list[tuple[str, str]]:
