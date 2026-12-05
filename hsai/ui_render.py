@@ -777,15 +777,11 @@ class Renderer:
                      font=(FONT, self.font_size - 1, "bold"), anchor="w").pack(side="left")
             tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
                      font=(FONT, self.font_size - 2)).pack(side="right")
-            # 留和换都摆出来，只把推荐的那个点亮：只写一个的话看不出另一个选项是什么
-            verdict = tk.Frame(card, bg=PANEL)
-            verdict.pack(fill="x", padx=4)
-            for text, chosen in (("留", keep), ("换", not keep)):
-                tk.Label(verdict, text=text, bg=PANEL,
-                         fg=(GREEN if keep else RED) if chosen else "#5b636e",
-                         font=(FONT, self.font_size if chosen else self.font_size - 2,
-                               "bold" if chosen else "normal"),
-                         anchor="w").pack(side="left", padx=(0, 8))
+            # 每张牌只给一个结论：留 或 换，不把两个选项都摆出来
+            tk.Label(card, text="留" if keep else "换", bg=PANEL,
+                     fg=GREEN if keep else RED,
+                     font=(FONT, self.font_size, "bold"), anchor="w").pack(
+                fill="x", padx=4)
             if r.get("reason"):
                 tk.Label(card, text=r["reason"], bg=PANEL, fg=MUTED,
                          font=(FONT, self.font_size - 3), anchor="w", justify="left",

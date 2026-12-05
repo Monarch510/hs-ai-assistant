@@ -180,7 +180,7 @@ class RenderTest(_Case):
 
 
 class CardVerdictTest(_Case):
-    """每张牌卡正下方单独一行：留、换两个选项并排，推荐的那个高亮。"""
+    """每张牌卡正下方只有自己的那一个结论：留 或 换，不把两个选项摆一起。"""
 
     def test_verdict_and_reason_are_separate_lines(self) -> None:
         advice = [
@@ -195,32 +195,39 @@ class CardVerdictTest(_Case):
         self.assertIn("太贵换掉", texts)
         self.assertFalse(any(" · " in t for t in texts))
 
-    def test_both_keep_and_swap_shown_under_each_card(self) -> None:
+    def test_keep_card_shows_only_keep(self) -> None:
         advice = [{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]
         self.ov._render(self._snap(advice=advice))
         texts = _texts(self.ov._panes["mull"]["body"])
-        # 留和换都要出现：只写一个，用户看不出另一个选项是什么
+        # 每张牌只给一个结论：留的那张不该同时挂着「换」
         self.assertIn("留", texts)
-        self.assertIn("换", texts)
+        self.assertNotIn("换", texts)
 
-    def test_recommended_option_is_highlighted(self) -> None:
-        advice = [{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]
-        self.ov._render(self._snap(advice=advice))
-        rows = _labelled(self.ov._panes["mull"]["body"])
-        keep = [fg for text, fg in rows if text == "留"]
-        swap = [fg for text, fg in rows if text == "换"]
-        self.assertTrue(keep and swap, "留和换都该有独立控件")
-        # 推荐项用醒目色，另一项压暗，才分得清引擎选哪个
-        self.assertNotEqual(keep[0], swap[0])
-
-    def test_swap_advice_highlights_swap_instead(self) -> None:
+    def test_swap_card_shows_only_swap(self) -> None:
         advice = [{"action": "swap", "name": "火球术", "cost": 4, "score": 20}]
         self.ov._render(self._snap(advice=advice))
+        texts = _texts(self.ov._panes["mull"]["body"])
+        self.assertIn("换", texts)
+        self.assertNotIn("留", texts)
+
+    def test_one_verdict_control_per_card(self) -> None:
+        advice = [
+            {"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80},
+            {"action": "swap", "name": "火球术", "cost": 4, "score": 20},
+        ]
+        self.ov._render(self._snap(advice=advice))
         rows = _labelled(self.ov._panes["mull"]["body"])
-        keep = [fg for text, fg in rows if text == "留"]
-        swap = [fg for text, fg in rows if text == "换"]
-        self.assertTrue(keep and swap)
-        self.assertNotEqual(keep[0], swap[0])
+        verdicts = [t for t, _fg in rows if t in ("留", "换")]
+        self.assertEqual(verdicts, ["留", "换"], "两张牌各一个结论，别每张都摆两个")
+
+    def test_verdict_carries_colour(self) -> None:
+        advice = [
+            {"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80},
+            {"action": "swap", "name": "火球术", "cost": 4, "score": 20},
+        ]
+        self.ov._render(self._snap(advice=advice))
+        rows = dict(_labelled(self.ov._panes["mull"]["body"]))
+        self.assertNotEqual(rows.get("留"), rows.get("换"), "留和换要用不同颜色")
 
     def test_verdict_without_reason_is_still_one_line(self) -> None:
         advice = [{"action": "keep", "name": "寒冰箭", "cost": 1, "score": 80}]
@@ -237,6 +244,7 @@ class CardVerdictTest(_Case):
         texts = _texts(self.ov._panes["mull"]["body"])
         self.assertIn("寒冰箭", texts)
         self.assertIn("留", texts)
+
 
 
 def _labelled(widget) -> list[tuple[str, str]]:
