@@ -23,7 +23,8 @@ prepare()
 
 import hsai.ui as ui_mod        # noqa: E402
 from hsai.ui import Overlay     # noqa: E402
-from hsai.ui_theme import LAYOUT_VERSION, MULL_BOX_W, MULL_COUNT  # noqa: E402
+from hsai.ui_theme import (LAYOUT_VERSION, MULL_BOX_W, MULL_COUNT,  # noqa: E402
+                           MULL_LAYOUT_VERSION)
 
 _MULL_KEYS = {f"mull{i}" for i in range(MULL_COUNT)}
 
@@ -86,7 +87,7 @@ class _Case(unittest.TestCase):
     def _default_pos(self, i: int) -> list[int]:
         sw = self.ov.root.winfo_screenwidth()
         sh = self.ov.root.winfo_screenheight()
-        center_x = int(sw * (0.17 + 0.205 * i))
+        center_x = int(sw * (0.173 + 0.2127 * i))
         return [center_x - MULL_BOX_W // 2, int(sh * 0.56)]
 
 
@@ -160,20 +161,34 @@ class PersistTest(_Case):
         self._pane("mull3")["pos"] = [333, 444]
         self.ov._persist()
         data = json.loads(self.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["layout"], LAYOUT_VERSION)
+        self.assertEqual(data["mull_layout"], MULL_LAYOUT_VERSION)
         self.assertEqual((data["mull0_x"], data["mull0_y"]), (111, 222))
         self.assertEqual((data["mull3_x"], data["mull3_y"]), (333, 444))
         self.assertNotIn("mull_x", data)
         self.assertNotIn("mid_x", data)
 
-    def test_old_layout_resets_mull_positions(self) -> None:
+    def test_old_mull_layout_resets_mull_positions(self) -> None:
         self.state_path.write_text(json.dumps({
-            "layout": LAYOUT_VERSION - 1, "mull0_x": 5, "mull0_y": 6,
+            "layout": LAYOUT_VERSION, "mull_layout": MULL_LAYOUT_VERSION - 1,
+            "mull0_x": 5, "mull0_y": 6,
         }), encoding="utf-8")
         ov = Overlay(self.db, demo=True)
         try:
             for i, key in enumerate(sorted(_MULL_KEYS)):
                 self.assertEqual(list(ov._panes[key]["pos"]), self._default_pos(i))
+        finally:
+            ov.quit()
+
+    def test_mull_layout_bump_keeps_other_windows_in_place(self) -> None:
+        # 只升留牌小窗的版本：手动摆好的牌库窗不能被一起打回默认（真实踩过）
+        self.state_path.write_text(json.dumps({
+            "layout": LAYOUT_VERSION, "right_x": 1517, "right_y": -3,
+            "mull_layout": MULL_LAYOUT_VERSION - 1, "mull0_x": 5, "mull0_y": 6,
+        }), encoding="utf-8")
+        ov = Overlay(self.db, demo=True)
+        try:
+            self.assertEqual(list(ov._panes["deck"]["pos"]), [1517, -3])
+            self.assertEqual(list(ov._panes["mull0"]["pos"]), self._default_pos(0))
         finally:
             ov.quit()
 

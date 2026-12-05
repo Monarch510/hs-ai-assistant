@@ -186,6 +186,24 @@ def board_from_state(st: GameState) -> Board:
                   cards=st.cards)
     return board
 
+
+def _by_hand_order(hand: list[Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """把留牌建议排成手牌从左到右的顺序。
+
+    mulligan.advise 按分数降序返回（命令行和摘要要那个顺序），但四扇留牌小窗
+    是一张牌一扇、横着排在它上面那张牌的正下方，顺序必须跟手牌一致。
+    同名牌按 advise 里的先后配对；advise 少的牌宁可不画窗，也不编一条假结论。
+    """
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        buckets.setdefault(row.get("id") or "", []).append(row)
+    out: list[dict[str, Any]] = []
+    for card in hand:
+        bucket = buckets.get(card.id)
+        if bucket:
+            out.append(bucket.pop(0))
+    return out
+
 class Advisor:
     def __init__(self, cards: CardDB | None = None, *, meta_path: Path = META_DIR) -> None:
         self.cards = cards if cards is not None else cards_mod.load()
@@ -323,7 +341,7 @@ class Advisor:
             mulligan_situation = situation if own_phase == "mulligan" else dataclasses.replace(
                 situation, phase="mulligan")
             self._mulligan_advice = {
-                "advice": mulligan.advise(
+                "advice": _by_hand_order(hand, mulligan.advise(
                     hand,
                     cards=self.cards,
                     prediction=pred,
@@ -334,7 +352,7 @@ class Advisor:
                     situation=mulligan_situation,
                     tag_weight_overrides=self.tag_weight_overrides,
                     tag_scale=self.tag_mulligan_scale,
-                )
+                )),
             }
             self._mulligan_shown = True
         # 兜底那次只算一帧，但留牌窗要一直挂到起手回合结束——缓存住每帧回填，
