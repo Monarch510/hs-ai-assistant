@@ -232,9 +232,9 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         for i in range(MULL_COUNT):
             if self._mull_auto[i]:
                 center_x = int(sw * (0.173 + 0.2127 * i))
-                # 卡牌下沿约在屏高 50%，再往下是「确认」按钮（约 73% 起）；
-                # 小窗从 56% 起，正好落在牌和确认之间，两头都不挡。
-                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.56)]
+                # 卡牌下沿约在屏高 52%，再往下是「确认」按钮（约 73% 起）；
+                # 小窗从 60% 起，落在牌底的空白里，既不挡牌面也不压确认。
+                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.60)]
             x, y = self._mull_pos[i]
             self._make_pane(f"mull{i}", "留牌建议", (x, y), closable=False)
         # 主窗在 _build_panes 前已应用过 bg_mode，新窗要补一次才不会挡住游戏
