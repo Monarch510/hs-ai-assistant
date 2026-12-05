@@ -765,27 +765,32 @@ class Renderer:
         # 一旦 window.json 存过折叠状态，整块牌都被藏起来，窗看着就是空的。
         inner = tk.Frame(self.body, bg=BG)
         inner.pack(fill="x", pady=(2, 0))
+        # 起手牌在游戏里是并排的三四张：这里也横着排成列，一列对一张牌，
+        # 留/换落在它自己正下方，不用在竖排的行里数到第几张。
+        col_w = max(64, (self.mull_width - 12) // len(rows))
+        text_w = max(48, col_w - 14)
         for r in rows:
             keep = r.get("action") == "keep"
             card = tk.Frame(inner, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
-            card.pack(fill="x", pady=2, padx=1)
+            card.pack(side="left", fill="both", expand=True, padx=2, pady=2)
             top = tk.Frame(card, bg=PANEL)
-            top.pack(fill="x", padx=4, pady=(2, 0))
+            top.pack(fill="x", padx=3, pady=(2, 0))
             tk.Label(top, text=f"{r.get('cost', '?')}", bg="#21262d", fg=BLUE,
-                     font=(FONT, self.font_size - 3), width=2).pack(side="left", padx=(0, 4))
-            tk.Label(top, text=r.get("name") or "?", bg=PANEL, fg=TEXT,
-                     font=(FONT, self.font_size - 1, "bold"), anchor="w").pack(side="left")
+                     font=(FONT, self.font_size - 3), width=2).pack(side="left", padx=(0, 2))
             tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
-                     font=(FONT, self.font_size - 2)).pack(side="right")
+                     font=(FONT, self.font_size - 3)).pack(side="right")
+            tk.Label(card, text=r.get("name") or "?", bg=PANEL, fg=TEXT,
+                     font=(FONT, self.font_size - 1, "bold"), anchor="w", justify="left",
+                     wraplength=text_w).pack(fill="x", padx=3)
             # 每张牌只给一个结论：留 或 换，不把两个选项都摆出来
             tk.Label(card, text="留" if keep else "换", bg=PANEL,
                      fg=GREEN if keep else RED,
                      font=(FONT, self.font_size, "bold"), anchor="w").pack(
-                fill="x", padx=4)
+                fill="x", padx=3)
             if r.get("reason"):
                 tk.Label(card, text=r["reason"], bg=PANEL, fg=MUTED,
                          font=(FONT, self.font_size - 3), anchor="w", justify="left",
-                         wraplength=self.mull_width - 30).pack(fill="x", padx=4, pady=(0, 3))
+                         wraplength=text_w).pack(fill="x", padx=3, pady=(0, 3))
 
     def _disagree_button(self, parent, turn: int) -> None:
         """建议行末尾的「不赞同」标记：点一下标红，再点取消。"""
