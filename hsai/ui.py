@@ -179,14 +179,15 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self.container.pack(fill="both", expand=True)
 
         # 细条（不在对局时）—— 细条上也要有关闭，否则缩起来就关不掉了
-        self.bar = tk.Frame(self.container, bg=PANEL, height=COLLAPSED_H)
+        # 底色/字色跟卫星窗标题带一致：收起和展开时头是同一种样子
+        self.bar = tk.Frame(self.container, bg=PANEL_HI, height=COLLAPSED_H)
         # 顺序很重要：先 pack 右侧控件（关闭、提示），最后 pack 会扩展的文字，
         # 否则 expand=True 的文字会把右侧控件挤成 0 宽 —— 关闭按钮就“消失”了
         self.bar_close, self.bar_close_label = self._make_close(self.bar, side="left")
-        self.bar_hint = tk.Label(self.bar, text="F8", bg=PANEL, fg="#5b636e", font=(FONT, 8), padx=8)
+        self.bar_hint = tk.Label(self.bar, text="F8", bg=PANEL_HI, fg="#5b636e", font=(FONT, 8), padx=8)
         self.bar_hint.pack(side="right")
-        self.bar_label = tk.Label(self.bar, text="等待对局", bg=PANEL, fg=MUTED,
-                                  font=(FONT, 9), anchor="w", padx=8)
+        self.bar_label = tk.Label(self.bar, text="等待对局", bg=PANEL_HI, fg=GOLD,
+                                  font=(FONT, 10, "bold"), anchor="w", padx=8)
         self.bar_label.pack(side="left", fill="both", expand=True)
 
         self.panel = tk.Frame(self.container, bg=BG)
@@ -198,13 +199,14 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self.close_btn, self.close_btn_label = self._make_close(self.header, side="left")
         self.source_label = tk.Label(self.header, text="", bg=PANEL_HI, fg="#5b636e", font=(FONT, 8), padx=6)
         self.source_label.pack(side="right")
-        self.header_label = tk.Label(self.header, text="", bg=PANEL_HI, fg=TEXT, font=(FONT, 10, "bold"),
+        self.header_label = tk.Label(self.header, text="", bg=PANEL_HI, fg=GOLD, font=(FONT, 10, "bold"),
                                      anchor="w", padx=8)
         self.header_label.pack(side="left", fill="both", expand=True)
         # 标题栏下面压一条金线：和卡片标题带同一个层次，窗口不再是一整块色
         tk.Frame(self.panel, bg=GOLD, height=1).pack(fill="x")
 
-        self.body = tk.Frame(self.panel, bg=BG, padx=10, pady=8)
+        # 内边距跟牌库窗对齐：两扇窗的卡片离窗边距离一样，看起来才是一套
+        self.body = tk.Frame(self.panel, bg=BG, padx=6, pady=6)
         self.body.pack(fill="both", expand=True)
 
         self.root.bind("<Button-3>", self._popup_menu)

@@ -273,8 +273,8 @@ class Renderer:
                 row = tk.Frame(inner_c, bg=PANEL)
                 row.pack(fill="x", pady=1)
                 chosen = bool(self._ai_pick) and self._ai_pick[0] == str(opt.get("name"))
-                tk.Label(row, text=str(i), bg="#21262d", fg=GOLD if chosen else MUTED,
-                         font=(FONT, self.font_size - 3, "bold"), width=2).pack(side="left")
+                tk.Label(row, text=str(i), width=2, bg=PANEL_HI, fg=GOLD if chosen else MUTED,
+                         font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(3, 4), pady=1)
                 tk.Label(row, text=str(opt.get("name")), bg=PANEL, fg=GOLD if chosen else TEXT,
                          font=(FONT, self.font_size - 1, "bold" if chosen else "normal"),
                          anchor="w").pack(side="left")
@@ -412,8 +412,8 @@ class Renderer:
     def _advice_route_row(self, parent, i: int, label: str, tip: str, matched: bool) -> None:
         row = tk.Frame(parent, bg=PANEL)
         row.pack(fill="x", pady=1)
-        tk.Label(row, text=str(i), bg="#21262d", fg=GOLD,
-                 font=(FONT, self.font_size - 3, "bold"), width=2).pack(side="left")
+        tk.Label(row, text=str(i), width=2, bg=PANEL_HI, fg=GOLD,
+                 font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(3, 4), pady=1)
         tk.Label(row, text=label, bg=PANEL,
                  fg=TEXT if matched else "#c9a05a",
                  font=(FONT, self.font_size - 1), anchor="w", justify="left",
@@ -425,8 +425,8 @@ class Renderer:
     def _advice_line_head(self, parent, line: dict, first: bool, rank: int) -> None:
         head = tk.Frame(parent, bg=PANEL)
         head.pack(fill="x", pady=(0 if first else 4, 0))
-        tk.Label(head, text=str(rank), bg="#21262d", fg=GOLD if first else MUTED,
-                 font=(FONT, self.font_size - 3, "bold"), width=2).pack(side="left")
+        tk.Label(head, text=str(rank), width=2, bg=PANEL_HI, fg=GOLD if first else MUTED,
+                 font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(3, 4), pady=1)
         tk.Label(head, text=line.get("title") or "", bg=PANEL, fg=TEXT if first else MUTED,
                  font=(FONT, self.font_size - 1 + (1 if first else 0), "bold" if first else "normal"),
                  anchor="w", justify="left", wraplength=self.width - 70).pack(side="left", padx=(5, 0))
@@ -777,8 +777,9 @@ class Renderer:
         inner.pack(fill="both", expand=True)
         top = tk.Frame(inner, bg=PANEL)
         top.pack(fill="x", padx=3, pady=(3, 0))
-        tk.Label(top, text=f"{r.get('cost', '?')}", bg="#21262d", fg=BLUE,
-                 font=(FONT, self.font_size - 3), width=2).pack(side="left", padx=(0, 2))
+        # 费用徽章用牌库行同一套：亮一档的底 + 金数字，两处扫过去是同一种「宝石托」
+        tk.Label(top, text=f"{r.get('cost', '?')}", width=2, bg=PANEL_HI, fg=GOLD,
+                 font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(0, 2), pady=1)
         tk.Label(top, text=str(r.get("score", "")), bg=PANEL, fg=MUTED,
                  font=(FONT, self.font_size - 3)).pack(side="right", padx=(0, 2))
         text_w = max(48, self.mull_width - 24)
