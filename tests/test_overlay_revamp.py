@@ -305,7 +305,7 @@ class RenderOrderTest(_Case):
         self.ov._render(snap)
         # 留牌建议移到独立小窗，左窗 body 不再有这个区块
         self.assertFalse(any("留牌建议" in t for t in _texts(self.ov.body)))
-        self.assertTrue(any("低费法术留着" in t for t in _texts(self.ov._panes["mull0"]["body"])))
+        self.assertIn("留", _texts(self.ov._panes["mull0"]["body"]))
         # 结论条贴在牌正下方，不再自带标题带
         self.assertIsNone(self.ov._panes["mull0"]["top"])
 

@@ -779,21 +779,17 @@ class Renderer:
                  font=(FONT, self.font_size - 3), anchor="w").pack(fill="x")
 
     def _render_mull_card(self, r: dict[str, Any]) -> None:
-        """一条结论：留/换 + 理由，挤在一行里。
+        """一条结论：只有「留/换」一个字，居中。
 
-        牌就在窗正上方，牌名和费用再抄一遍是多余的；一条窗只回答「这张换不换」。
+        牌就在窗正上方，牌名/费用/理由都是多余的；一条窗只回答「这张换不换」。
         """
         keep = r.get("action") == "keep"
         row = tk.Frame(self.body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
         row.pack(fill="both", expand=True)
         tk.Label(row, text="留" if keep else "换", bg=PANEL,
-                 fg=GREEN if keep else RED, width=2,
-                 font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(2, 2))
-        reason = str(r.get("reason") or ("留着" if keep else "换掉"))
-        # 结论条锁高一行：不设 wraplength，理由太长自然被窗口裁掉，绝不换行撑高
-        tk.Label(row, text=reason, bg=PANEL, fg=TEXT_SOFT,
-                 font=(FONT, self.font_size - 2), anchor="w", justify="left").pack(
-            side="left", fill="x", expand=True, padx=(0, 3))
+                 fg=GREEN if keep else RED,
+                 font=(FONT, self.font_size + 1, "bold")).pack(
+            fill="both", expand=True)
 
     def _disagree_button(self, parent, turn: int) -> None:
         """建议行末尾的「不赞同」标记：点一下标红，再点取消。"""
