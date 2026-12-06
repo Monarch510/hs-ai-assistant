@@ -23,8 +23,8 @@ prepare()
 
 import hsai.ui as ui_mod        # noqa: E402
 from hsai.ui import Overlay     # noqa: E402
-from hsai.ui_theme import (LAYOUT_VERSION, MULL_BOX_H, MULL_BOX_W, MULL_COUNT,  # noqa: E402
-                           MULL_LAYOUT_VERSION)
+from hsai.ui_theme import (LAYOUT_VERSION, MULL_BOX_H, MULL_BOX_W, MULL_CENTER_X,  # noqa: E402
+                           MULL_CENTER_Y, MULL_COUNT, MULL_LAYOUT_VERSION)
 
 _MULL_KEYS = {f"mull{i}" for i in range(MULL_COUNT)}
 
@@ -84,11 +84,12 @@ class _Case(unittest.TestCase):
         self.ov._drag_move(types.SimpleNamespace(x_root=to_x, y_root=to_y))
         self.ov._drag_end(types.SimpleNamespace())
 
-    def _default_pos(self, i: int) -> list[int]:
+    def _default_pos(self, i: int, count: int = MULL_COUNT) -> list[int]:
         sw = self.ov.root.winfo_screenwidth()
         sh = self.ov.root.winfo_screenheight()
-        center_x = int(sw * (0.187 + 0.2127 * i))
-        return [center_x - MULL_BOX_W // 2, int(sh * 0.63)]
+        centers = MULL_CENTER_X.get(count) or MULL_CENTER_X[MULL_COUNT]
+        center_x = int(sw * centers[min(i, len(centers) - 1)])
+        return [center_x - MULL_BOX_W // 2, int(sh * MULL_CENTER_Y)]
 
 
 class PaneStructureTest(_Case):
@@ -213,6 +214,23 @@ class RenderTest(_Case):
         left_texts = _texts(self.ov.body)
         self.assertFalse(any("留牌建议" in t for t in left_texts))
         self.assertFalse(any("寒冰箭" in t for t in left_texts))
+
+    def test_three_card_hand_uses_three_card_centers(self) -> None:
+        # 3 张起手卡牌重新居中、间距更大，得换一组中心才对正（用户实测反馈）
+        self.ov._render(self._snap(advice=self._advice(3)))
+        for i in range(3):
+            x, _y = self._pane(f"mull{i}")["pos"]
+            dx, _ = self._default_pos(i, 3)
+            self.assertAlmostEqual(x, dx, delta=2)
+        # 第 4 扇没有对应牌，不该露出来
+        self.assertFalse(self._pane("mull3")["win"].winfo_ismapped())
+
+    def test_dragged_pane_not_repositioned_by_count(self) -> None:
+        # 手动拖过的窗不参与按张数自动重排
+        self._drag("mull1", 240, 900)
+        moved = list(self._pane("mull1")["pos"])
+        self.ov._render(self._snap(advice=self._advice(3)))
+        self.assertEqual(list(self._pane("mull1")["pos"]), moved)
 
     def test_non_mulligan_phase_hides_panes(self) -> None:
         self.ov._render(self._snap(advice=self._advice(2)))

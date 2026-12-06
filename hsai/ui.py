@@ -42,7 +42,8 @@ from .ui_theme import (  # noqa: F401
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, COLLAPSED_H, DEFAULT_COLLAPSED,
     DEFAULT_FONT_SIZE, DEFAULT_WIDTH, DECK_VISIBLE_ROWS, DECK_WIDTH, FONT, FONT_MAX,
     FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MULL_BOX_H, MULL_BOX_W,
-    MULL_COUNT, MULL_LAYOUT_VERSION, MUTED, PANEL, PANEL_HI, RARITY_COLOR,
+    MULL_CENTER_X, MULL_CENTER_Y, MULL_COUNT, MULL_LAYOUT_VERSION, MUTED,
+    PANEL, PANEL_HI, RARITY_COLOR,
     RARITY_EDGE, RED, RED_HI, TEXT, TEXT_SOFT, TYPE_COLOR, WEIGHT_REASON_WORDS,
     WEIGHT_TOP_N, YELLOW, mix_color, pulse,
 )
@@ -225,19 +226,23 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         """
         self._make_pane("deck", "牌库剩余", self._deck_pos, closable=True)
         # 起手每张牌正下方挂一条结论，各自对正上方那张牌。
-        # 实测（1920 宽下截图量牌心）四张起手牌的中心落在屏宽的 17.3%/38.6%/59.9%/81.1%。
-        sw = self.root.winfo_screenwidth()
-        sh = self.root.winfo_screenheight()
         for i in range(MULL_COUNT):
             if self._mull_auto[i]:
-                # 实测：卡牌中心比 0.173/0.386/0.599/0.811 更靠右（条落在卡牌左下外侧），
-                # 中心右移约 1.4% 屏宽才对正卡牌；纵向下移到 63% 贴牌底下沿。
-                center_x = int(sw * (0.187 + 0.2127 * i))
-                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.63)]
+                self._mull_pos[i] = self._mull_default_pos(i, MULL_COUNT)
             x, y = self._mull_pos[i]
             self._make_pane(f"mull{i}", "留牌建议", (x, y), closable=False, bare=True)
         # 主窗在 _build_panes 前已应用过 bg_mode，新窗要补一次才不会挡住游戏
         self._apply_bg_mode()
+
+    def _mull_default_pos(self, i: int, count: int) -> list[int]:
+        """第 i 张起手牌的结论条该摆哪：按这局实际张数取牌心比例。
+
+        3 张起手卡牌重新居中、间距更大，4 张是另一组位置；张数对不上时退回 4 张组。
+        """
+        centers = MULL_CENTER_X.get(count) or MULL_CENTER_X[MULL_COUNT]
+        center_x = int(self.root.winfo_screenwidth() * centers[min(i, len(centers) - 1)])
+        y = int(self.root.winfo_screenheight() * MULL_CENTER_Y)
+        return [center_x - MULL_BOX_W // 2, y]
 
     def _make_pane(self, key: str, title: str, pos, *,
                    closable: bool, bare: bool = False) -> None:

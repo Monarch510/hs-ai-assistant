@@ -300,10 +300,18 @@ class Renderer:
             phase == "mulligan" or not getattr(self, "_mull_seen_in_mulligan", False))
         self._mull_boxes_used = min(len(mull_advice), MULL_COUNT) if self._mull_needed else 0
         if panes and self._mull_needed:
-            for i in range(self._mull_boxes_used):
+            count = self._mull_boxes_used
+            for i in range(count):
                 key = f"mull{i}"
                 if key not in panes:
                     continue
+                # 3 张和 4 张起手卡牌位置不同，按实际张数重摆没拖动过的窗
+                if i < len(self._mull_auto) and self._mull_auto[i]:
+                    pos = self._mull_default_pos(i, count)
+                    if pos != list(panes[key]["pos"]):
+                        panes[key]["pos"] = list(pos)
+                        self._mull_pos[i] = list(pos)
+                        self._last_mull_geoms.pop(key, None)
                 if rebuild_mull or not panes[key]["body"].winfo_children():
                     row = mull_advice[i]
                     self._render_in_pane(key, lambda r: self._render_mull_card(r), row)
