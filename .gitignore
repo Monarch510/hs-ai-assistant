@@ -33,3 +33,6 @@ venv/
 .workbuddy/
 # 各 AI 干活时的临时调试脚本/输出（_dbg_*.py、_dbg_out/），用完就该删
 _dbg_*
+
+# DSH 插件产物（CodeMap 等）：本地生成，不入库
+.dsh/

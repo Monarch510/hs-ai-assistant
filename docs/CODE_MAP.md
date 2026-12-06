@@ -3,7 +3,7 @@
 > **本文件记什么**
 >
 > - 这里只记 CodeMap 插件**生成不出来**的项目硬知识：门面与拆模块约定、拆模块不变量、改代码时容易踩的坑、数据文件表。
-> - 机械事实（源文件清单、分层导航、符号定义在哪一行、带行号引用）交给 CodeMap 插件：左侧栏「代码地图」面板，或 `codemap_search` / `codemap_read`；产物在 `.dsh/codemap/`（**入库、随 git 共享，clone 后即可直接检索**）。
+> - 机械事实（源文件清单、分层导航、符号定义在哪一行、带行号引用）交给 CodeMap 插件：左侧栏「代码地图」面板，或 `codemap_search` / `codemap_read`；产物在 `.dsh/codemap/`（本地生成，不入库）。
 > - 新增 / 删除 / 移动 / 改名源文件或改变职责、依赖方向时：跑一次 `codemap_generate` 刷新插件地图，并同步核对本文件的门面表与不变量。
 > - 来源日期：2026-12-07。
 
@@ -86,7 +86,7 @@ python -m unittest discover -s tests  # 全量测试（当前约 768 例）
 
 ## 6. 相关文档
 
-- CodeMap 插件生成的带行号代码地图：左侧栏「代码地图」面板；`codemap_search` / `codemap_read`；产物 `.dsh/codemap/`（**入库、随 git 共享，clone 后即可直接检索**）
+- CodeMap 插件生成的带行号代码地图：左侧栏「代码地图」面板；`codemap_search` / `codemap_read`；产物 `.dsh/codemap/`（本地生成，不入库）
 - [docs/AGENTS.md](AGENTS.md) — 项目约定、AI 复盘的两条产出路径
 - [README.md](../README.md) — 项目背景、数据流、命令、数据文件表
 - [docs/CONVENTIONS.md](CONVENTIONS.md) — 项目额外硬约束

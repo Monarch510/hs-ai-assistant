@@ -34,7 +34,7 @@ python -m hsai replay <日志>    # 离线解析，输出快照 JSON
 ## 代码地图
 
 项目硬知识（门面与拆模块约定、拆模块不变量、关键约束、数据文件表）在 [CODE_MAP.md](CODE_MAP.md)；
-带行号引用的文件清单与分层导航由 CodeMap 插件生成（左侧栏「代码地图」面板，产物 `.dsh/codemap/` 入库、随 git 共享，clone 后即可直接检索）。
+带行号引用的文件清单与分层导航由 CodeMap 插件生成（左侧栏「代码地图」面板，产物 `.dsh/codemap/` 本地生成，不入库）。
 新增/删除/移动/改名源文件或改变职责、依赖方向时：跑一次 `codemap_generate` 刷新插件地图，
 并同步核对 CODE_MAP.md 里的门面表与不变量。
 
