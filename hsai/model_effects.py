@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+import dataclasses
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +18,9 @@ _CN_NUM = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
            "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 
 _CN_NUM_EXTRA = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5}
+
+_CHOICE_SPLIT_RE = re.compile(r"[；;]\s*或者[，,]?\s*|[。.]\s*或者[，,]?\s*|[；;]\s*或[，,]?\s*")
+_CHOICE_HEAD_RE = re.compile(r"^\s*抉择[:：]\s*")
 
 
 def _pattern_effect(text: str, raw_text: str = "") -> "Effect | None":
@@ -174,6 +178,8 @@ class Effect:
     aoe: bool = False
     known: bool = True
     note: str = ""
+    choose_one: bool = False
+    choices: tuple = ()
 
     def is_empty(self) -> bool:
         """有没有需要结算的实质动作。战吼翻倍闸门用它，别只认 damage/buff/heal/draw。"""
@@ -230,6 +236,32 @@ def warden_buff(unit, cards_ref) -> int:
     return int(eff.pending_buff or 0) or 3
 
 
+class _TextCard:
+    """把同一张卡换成另一段文本，供抉择分支递归解析。"""
+
+    def __init__(self, card, text):
+        self.id = getattr(card, "id", "")
+        self.name = getattr(card, "name", "")
+        self.cost = getattr(card, "cost", 0)
+        self.card_class = getattr(card, "card_class", "")
+        self.type = getattr(card, "type", "")
+        self.text = text
+
+
+def _choice_value(eff):
+    return (eff.destroy * 3 + eff.summon_count * 2 + eff.summon_atk + eff.summon_hp
+            + eff.buff_atk + eff.buff_hp + eff.heal + eff.damage + eff.draw)
+
+
+def _representative(parsed):
+    """扁平字段取价值最高那一支，老代码不会看到两支拼起来的混合值。"""
+    rep = dataclasses.replace(max(parsed, key=_choice_value))
+    # summon_self 默认是 True，代表支没有召唤内容时清掉，别让扁平字段看起来既消灭又召唤
+    if not (rep.summon_atk or rep.summon_hp or rep.summon_count > 1 or rep.summon_n or rep.summon_costs):
+        rep.summon_self = False
+    return rep
+
+
 def parse_effect(card: Card) -> Effect:
     """把卡牌文本翻译成可执行效果。识别不出来就 known=False。"""
     # 数据里的文本带富文本标记：`造成$3点伤害`、`<b>战吼：</b>`，先去干净再匹配
@@ -237,6 +269,15 @@ def parse_effect(card: Card) -> Effect:
     # 升级/抉择类牌的占位符 {0} {1}：具体数值由对局选项决定，卡面上只是占位；
     # 替换成常见值4让内置/表驱动正则有数可抓（伤害字段另有"{0}"守卫，不吃这个默认值）
     text = re.sub(r"\{\d+\}", "4", re.sub(r"<[^>]+>", "", raw_text).replace("$", "").replace("#", ""))
+    if "抉择" in text:
+        parts = [p for p in _CHOICE_SPLIT_RE.split(_CHOICE_HEAD_RE.sub("", text)) if p.strip()]
+        if len(parts) >= 2:
+            parsed = [parse_effect(_TextCard(card, p)) for p in parts]
+            rep = _representative(parsed)
+            rep.choose_one = True
+            rep.choices = tuple(parsed)
+            rep.known = True
+            return rep
     eff = Effect()
     if not text:
         eff.known = card.type != "SPELL"
@@ -293,6 +334,13 @@ def parse_effect(card: Card) -> Effect:
     # 条件减费：控制传说牌时本牌变为固定费用（文本已去 <b> 标签）
     if m := re.search(r"如果你控制着传说牌，本牌的法力值消耗为（(\d+)）点", text):
         eff.cost_if_legendary = int(m.group(1))
+    # 抉择分支的纯召唤句：整句锚避免误伤「随机召唤一个法力值消耗为（N）的随从」带前后文的牌
+    m = re.fullmatch(r"随机召唤一个法力值消耗为（(\d+)）的随从。?", text)
+    if m:
+        eff.summon_n = 1
+        eff.summon_cost = int(m.group(1))  # 结算走 summon_n 分支时要按这个费用抽卡
+        eff.summon_costs = [int(m.group(1))]
+        eff.known = True
     if m := _HEAL_RE.search(text):
         eff.heal = int(m.group(1))
     if not eff.damage and not eff.heal:
@@ -552,6 +600,8 @@ def parse_effect(card: Card) -> Effect:
     # 不该再被「未建模」降权（维持时间线、回荡恐怖）
     if extra is not None and extra.scope == "none":
         eff.known = True
+        # scope:none 是「本来就没动作」的标记，得真落到 eff 上，别留在 extra 里被丢掉
+        eff.scope = "none"
         if not eff.note:
             eff.note = "空效果/未建模关键词（占位）"
         return eff

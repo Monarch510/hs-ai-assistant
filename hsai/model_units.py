@@ -258,6 +258,9 @@ class Board:
         foe_side = next(s for s in self.sides if s is not caster)
         my_side = caster
 
+        if eff.choose_one and eff.choices:
+            eff = self._pick_choice(my_side, foe_side, eff)
+
         if eff.buff_hand and eff.buff_atk and caster.hand:
             for k, hc in enumerate(caster.hand):
                 if hc is not None and getattr(hc, "type", "") == "MINION":
@@ -437,7 +440,7 @@ class Board:
                                 card, cost=max(0, (card.cost or 0) - eff.draw_discount))
                             break
 
-        if eff.summon_costs:
+        if eff.summon_costs and not eff.summon_n:
             # 一牌多费用：按表里的费用顺序各召唤一个真实随从
             for cost in eff.summon_costs:
                 if len([u for u in my_side.board if u.alive]) >= 7:
@@ -457,6 +460,15 @@ class Board:
                 unit = summon_random_minion(eff.summon_cost, self.cards)
                 my_side.board.append(unit or Unit(
                     card_id="", name="召唤物", atk=atk, hp=hp, attacks_left=0))
+
+    def _pick_choice(self, side, other, eff):
+        """抉择：空场跳过需要敌方随从的分支，否则取价值最高的一支。"""
+        enemy_empty = not other.board
+        usable = [c for c in eff.choices
+                  if not (enemy_empty and (c.destroy or (c.damage and not c.aoe)))]
+        return max(usable or list(eff.choices), key=lambda c: (
+            c.destroy * 3 + c.summon_count * 2 + c.summon_atk + c.summon_hp
+            + c.damage + c.buff_atk + c.buff_hp + c.heal + c.draw))
 
     def draw(self, side: SideState) -> Card | None:
         if side.deck:

@@ -204,6 +204,34 @@ def _by_hand_order(hand: list[Any], rows: list[dict[str, Any]]) -> list[dict[str
     return out
 
 
+def _backfill_mulligan(mull: dict, hand_views: list[dict], cards) -> dict:
+    """留牌建议那一帧手里有 entity_id→cardId，用它把起手快照里的空名字补上。"""
+    by_eid = {v.get("entity_id"): v.get("id") for v in hand_views if v.get("id")}
+    for key in ("hand", "kept"):
+        for h in mull.get(key) or []:
+            cid = h.get("id") or by_eid.get(h.get("eid"))
+            if not cid:
+                continue
+            h["id"] = cid
+            if not h.get("name"):
+                c = cards.get(cid) if cards else None
+                h["name"] = c.name if c is not None else cid
+    return mull
+
+
+def _class_from_seen(st, cards) -> str:
+    """英雄皮肤和技能都可能晚到；用「已经看到的我方牌」按职业投票兜底。"""
+    seen = (list(getattr(st, "our_hand_ids", []) or [])
+            + list(getattr(st, "our_played", []) or [])
+            + list(getattr(st, "our_deck_ids", []) or []))
+    votes: Counter = Counter()
+    for cid in seen:
+        c = cards.get(cid) if cards else None
+        if c is not None and c.card_class and c.card_class != "NEUTRAL":
+            votes[c.card_class] += 1
+    return votes.most_common(1)[0][0] if votes else ""
+
+
 def _turn_extras(st: GameState, advice: dict[str, Any]) -> dict[str, Any]:
     """TurnRecord 里「本回合做了什么」那几项，建记录和刷新时共用。"""
     turn = st.turn
@@ -388,6 +416,8 @@ class Advisor:
             # 客户端留牌阶段常不给 cardId，这里解析出来是空的；别用空手牌算出一份
             # 空建议后把 _mulligan_shown 置真，否则进对局后 need_fallback 永远不再补算
             if hand:
+                # SendChoices 时部分起手牌还没 cardId，收局补不到；趁这帧手牌视图有 eid 先补名字
+                st.mulligan = _backfill_mulligan(getattr(st, "mulligan", {}) or {}, ours.hand, self.cards)
                 # 起手没场面，留牌阶段要忽略局面信号；对局内补的那次留牌同理。
                 mulligan_situation = situation if own_phase == "mulligan" else dataclasses.replace(
                     situation, phase="mulligan")
@@ -828,7 +858,7 @@ class Advisor:
         rec = review_mod.GameRecord(
             ts=datetime.now().isoformat(timespec="seconds"),
             result="win" if won else "loss",
-            our_class=ours.class_en,
+            our_class=ours.class_en or _class_from_seen(st, self.cards),
             opp_class=opp.class_en,
             turns=self._game_turns,
         )
