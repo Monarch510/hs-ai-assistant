@@ -9,7 +9,7 @@ import json
 import os
 import re
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -90,6 +90,7 @@ class Card:
     elite: bool = False
     child_ids: tuple[str, ...] = ()
     dbf: int = 0
+    rune_cost: dict[str, int] = field(default_factory=dict)
 
     @property
     def class_cn(self) -> str:
@@ -162,12 +163,18 @@ def cannot_attack_hero(card: "Card | None") -> bool:
 _FIELDS = (
     "id", "name", "cost", "card_class", "type", "set", "rarity",
     "atk", "health", "durability", "armor", "text", "mechanics",
-    "races", "spell_school", "collectible", "elite", "child_ids", "dbf",
+    "races", "spell_school", "collectible", "elite", "child_ids", "dbf", "rune_cost",
 )
 
 
 def _norm_cost(raw: Any) -> int:
     return raw if isinstance(raw, int) else 0
+
+
+def _norm_runes(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    return {k: _norm_cost(raw.get(k, 0)) for k in ("blood", "frost", "unholy")}
 
 
 def _parse_card(raw: dict[str, Any]) -> Card:
@@ -191,6 +198,7 @@ def _parse_card(raw: dict[str, Any]) -> Card:
         elite=bool(raw.get("elite", False)),
         child_ids=tuple(raw.get("childIds") or ()),
         dbf=int(raw.get("dbfId") or 0),
+        rune_cost=_norm_runes(raw.get("runeCost")),
     )
 
 
@@ -209,7 +217,16 @@ def _from_row(row: list[Any]) -> Card:
     d["mechanics"] = tuple(d.get("mechanics") or ())
     d["races"] = tuple(d.get("races") or ())
     d["child_ids"] = tuple(d.get("child_ids") or ())
+    d["rune_cost"] = _norm_runes(d.get("rune_cost"))
     return Card(**d)
+
+
+# 2026 标准赛制的可收藏卡牌 set；轮换后只改这一行。
+STANDARD_SETS = frozenset({
+    "CORE", "EVENT",
+    "EMERALD_DREAM", "TIME_TRAVEL", "THE_LOST_CITY",
+    "ESCAPEFROM_VIOLET_HOLD", "CATACLYSM", "BE",
+})
 
 
 class CardDB:
@@ -278,6 +295,15 @@ class CardDB:
     def from_dbf(self, dbf: int) -> Card | None:
         """卡组代码里用的是 dbfId，不是 cardId。"""
         return self.by_dbf.get(int(dbf))
+
+    def is_standard(self, card) -> bool:
+        return bool(card) and card.set in STANDARD_SETS
+
+    def standard_pool_by_cost(self, cost: int) -> list:
+        return [c for c in self.by_id.values()
+                if c.type == "MINION" and c.collectible and c.cost == cost
+                and c.atk is not None and c.health is not None
+                and c.set in STANDARD_SETS]
 
     def standard_pool(self, card_class: str) -> list[Card]:
         """该职业可用牌池（职业牌 + 中立，仅可收集）。"""

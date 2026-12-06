@@ -209,28 +209,14 @@ class WindowStateGuardTest(unittest.TestCase):
 class NewGameResetTest(_OverlayCase):
     def test_new_state_resets_even_without_mulligan(self) -> None:
         ov = self.ov
-        ov._ai_reviewed = True
-        ov._advice_by_turn = {9: {"actions": ["上局动作"]}}
         ov._ai_turn = (9, True)
         ov._ai_result = ("stale",)
         # 修复前只有 phase=mulligan 且 turn<=1 才重置，playing 半途接入会漏
         snap = _snap_r3(phase="playing", turn=9)
         with mock.patch.object(ov.advisor, "snapshot", return_value=snap):
             ov._update(self.st)
-        self.assertFalse(ov._ai_reviewed)
-        self.assertEqual(ov._advice_by_turn, {})
         self.assertIsNone(ov._ai_turn)
         self.assertIsNone(ov._ai_result)
-
-    def test_same_state_does_not_re_reset(self) -> None:
-        ov = self.ov
-        snap = _snap_r3(phase="playing", turn=9)
-        with mock.patch.object(ov.advisor, "snapshot", return_value=snap):
-            ov._update(self.st)          # 第一次：新对象，重置
-        ov._advice_by_turn = {9: {"actions": ["本局动作"]}}
-        with mock.patch.object(ov.advisor, "snapshot", return_value=snap):
-            ov._update(self.st)          # 第二次：同一局，不能重复重置
-        self.assertEqual(ov._advice_by_turn, {9: {"actions": ["本局动作"]}})
 
 
 
@@ -307,54 +293,6 @@ class _OverlayTestCase(unittest.TestCase):
             self.ov.quit()
         except Exception:
             pass
-
-
-class ReviewLifecycleTest(_OverlayTestCase):
-    """缺陷 1 + G1：第二局 mulligan 必须把 _ai_reviewed 清零，复盘线程能再调度。"""
-
-    def test_ai_reviewed_reset_and_worker_rescheduled_between_games(self) -> None:
-        ov = self.ov
-        # 第一局 game_over：复盘线程起一次，标志置 True
-        with mock.patch.object(ai_mod, "is_ready", return_value=True), \
-                mock.patch.object(ui_ai_mod, "threading") as fake_threading:
-            ov._maybe_ai(_snap(phase="game_over", turn=9))
-        self.assertTrue(ov._ai_reviewed, "第一局复盘后标志应为 True")
-        self.assertIn(ov._ai_review_worker, _thread_targets(fake_threading),
-                      "第一局应调度复盘线程")
-
-        # 第二局回到 mulligan：_update 的重置块要把标志清零
-        with mock.patch.object(ov.advisor, "snapshot",
-                               return_value=_snap(phase="mulligan", turn=1)):
-            ov._update(self.st)
-        self.assertFalse(ov._ai_reviewed, "第二局 mulligan 应把 _ai_reviewed 清零")
-
-        # 第二局 game_over：复盘线程必须能再次调度，否则 lessons/tunings 静默断更
-        with mock.patch.object(ai_mod, "is_ready", return_value=True), \
-                mock.patch.object(ui_ai_mod, "threading") as fake_threading2:
-            ov._maybe_ai(_snap(phase="game_over", turn=9))
-        self.assertIn(ov._ai_review_worker, _thread_targets(fake_threading2),
-                      "第二局复盘线程应能再次调度")
-        self.assertTrue(ov._ai_reviewed)
-
-
-class LogAdviceTest(_OverlayTestCase):
-    """缺陷 2：_log_advice 不能整桶覆盖掉 _update 先写进来的 actions。"""
-
-    def test_keeps_actions_and_advice(self) -> None:
-        ov = self.ov
-        turn = 3
-        ov._advice_by_turn[turn] = {"actions": ["火球术打脸"]}
-        ov._log_advice(_snap(turn=turn))
-
-        bucket = ov._advice_by_turn[turn]
-        self.assertEqual(bucket.get("actions"), ["火球术打脸"],
-                         "actions 不能被整桶覆盖吞掉")
-        self.assertEqual(bucket.get("advice"), ["先打脸"])
-        self.assertEqual(bucket.get("mana"), 5)
-
-        rows = self._advice_log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(rows), 1, "建议确实落盘（已改道到临时目录）")
-        self.assertEqual(json.loads(rows[0])["turn"], turn)
 
 
 class LoadStateGuardTest(unittest.TestCase):

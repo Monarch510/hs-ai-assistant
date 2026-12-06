@@ -231,30 +231,15 @@ class DeckRowWrapTest(_Case):
         self.assertEqual(names[0].cget("wraplength"), self.ov.deck_width - 90)
 
 
-class JsonlSplitTest(unittest.TestCase):
-    def test_unicode_line_separator_keeps_whole_row(self) -> None:
-        # splitlines 会按 U+2028 切；一行牌名里带了它就被切成两截、整行被吞。
-        with tempfile.TemporaryDirectory(prefix="hsai-r5-") as td:
-            p = Path(td) / "obs.jsonl"
-            note = "x" + chr(0x2028) + "y"
-            p.write_text(json.dumps({"note": note}, ensure_ascii=False) + "\n",
-                         encoding="utf-8")
-            rows = A.load_observations(p)
-            self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["note"], note)
+class RecordResultNoObservationTest(unittest.TestCase):
+    """局末只记录对手信息，不再写 observations.jsonl 或重建原型。"""
 
-
-class RecordResultSaveTest(unittest.TestCase):
     @staticmethod
     def _adv() -> A.Advisor:
         adv = object.__new__(A.Advisor)
         adv.predictor = mock.Mock()
         adv.predictor.retrospect.return_value = mock.Mock(
-            trusted=False, name="x", archetype_id=None, unexplained=[])
-        adv._trace = []
-        adv.cards = REAL
-        adv.meta = mock.Mock()
-        adv.learned_count = 0
+            trusted=True, name="x", archetype_id="a", unexplained=[])
         return adv
 
     @staticmethod
@@ -266,23 +251,20 @@ class RecordResultSaveTest(unittest.TestCase):
         st.revealed_opp_order = []
         return st
 
-    def _run(self, added: int) -> int:
+    def test_record_result_does_not_write_observations_or_meta(self) -> None:
         with tempfile.TemporaryDirectory(prefix="hsai-r5-") as td:
             tmp = Path(td)
-            with mock.patch.object(A, "DATA_DIR", tmp), \
-                 mock.patch.object(A, "OBSERVATIONS_PATH", tmp / "obs.jsonl"), \
-                 mock.patch.object(A, "observation_row", return_value={"schema": 2}), \
-                 mock.patch.object(A, "DeckPredictor", return_value=mock.Mock()), \
-                 mock.patch("hsai.learn.absorb_observations", return_value=added):
+            obs = tmp / "obs.jsonl"
+            meta_dir = tmp / "meta"
+            meta_dir.mkdir()
+            (meta_dir / "a.json").write_text("{}", encoding="utf-8")
+            with mock.patch("hsai.memory.OPP_HISTORY_PATH", tmp / "recent.jsonl"), \
+                 mock.patch.object(A, "META_DIR", meta_dir):
                 adv = self._adv()
                 adv._record_result(self._st(), mock.Mock())
-                return adv.meta.save.call_count
-
-    def test_no_new_archetype_does_not_save(self) -> None:
-        self.assertEqual(self._run(0), 0, "没长出新原型就别每局白写一遍")
-
-    def test_new_archetype_saves_once(self) -> None:
-        self.assertEqual(self._run(3), 1)
+            self.assertFalse(obs.exists(), "局末不应再写观测文件")
+            self.assertEqual((meta_dir / "a.json").read_text(encoding="utf-8"), "{}",
+                             "局末不应重建/重写原型库")
 
 
 class BatStartupTest(unittest.TestCase):

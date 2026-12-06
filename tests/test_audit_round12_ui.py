@@ -61,7 +61,6 @@ class _OverlayCase(unittest.TestCase):
             mock.patch.object(ui_mod, "DATA_DIR", self.root),
             mock.patch.object(ui_mod, "LAST_REVIEW_JSON", self.root / "last_review.json"),
             mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", self.root / "advice.jsonl"),
-            mock.patch.object(ui_mod, "ADVICE_FEEDBACK_JSONL", self.root / "feedback.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ai_mod, "is_ready", return_value=False),
         ]
@@ -170,22 +169,6 @@ class EmptyDeckTest(_OverlayCase):
         self.assertTrue(any("牌库已空" in t for t in texts), "要给玩家一句说明，别留空窗")
 
 
-# ④ S3：新局首帧的 actions 要在清零之后写入，别被自己抹掉
-class AdviceByTurnOrderTest(_OverlayCase):
-    def test_new_game_first_turn_actions_survive_clear(self) -> None:
-        snap = _snap(turn=1)
-        snap["actions"] = [{"card": "火球术", "turn": 1}]
-        with mock.patch.object(self.ov.advisor, "snapshot", return_value=snap), \
-                mock.patch.object(self.ov, "_render"), \
-                mock.patch.object(self.ov, "_flush_cases"), \
-                mock.patch.object(self.ov, "_load_last_review", return_value=None):
-            self.ov._last_state = None      # 强制判成新局
-            self.ov._update(self.st)
-        self.assertIn(1, self.ov._advice_by_turn, "新局第 1 回合不该被清零抹掉")
-        self.assertEqual(self.ov._advice_by_turn[1]["actions"],
-                         [{"card": "火球术", "turn": 1}])
-
-
 # ④b 抉择走引擎打分时，要把「对手是否快攻」从 prediction 标签传进去
 class ChoiceOppFastTest(_OverlayCase):
     def _choice_snap(self, tags):
@@ -224,44 +207,6 @@ class ChoiceOppFastTest(_OverlayCase):
         self.assertFalse(pick.call_args.kwargs.get("opp_fast"),
                          "非快攻标签不该误传 opp_fast=True")
 
-
-# ⑤ S4：复盘线程起手就快照 👎 回合，跨局清空后反馈仍能落盘
-class ReviewFeedbackSnapshotTest(_OverlayCase):
-    def test_review_thread_captures_disagree_turns_at_start(self) -> None:
-        ov = self.ov
-        ov._disagree_turns = {3}
-        ov._advice_by_turn = {3: {"mana": 3, "advice": ["打脸"], "actions": ["火球术"]}}
-        snap = _snap(phase="game_over", turn=9)
-        with mock.patch.object(ui_ai_mod.ai_mod, "is_ready", return_value=True), \
-                mock.patch.object(ov, "_load_last_review", return_value={"result": "win"}), \
-                mock.patch.object(ui_ai_mod, "threading") as fake:
-            ov._maybe_ai(snap)
-        calls = [c for c in fake.Thread.call_args_list
-                 if c[1].get("target") == ov._ai_review_worker]
-        self.assertEqual(len(calls), 1)
-        args = calls[0][1]["args"]
-        self.assertEqual(len(args), 3, "起线程时要把 👎 回合和建议表一起快照")
-        self.assertEqual(args[1], [3])
-        self.assertEqual(args[2][3]["actions"], ["火球术"])
-
-    def test_worker_uses_snapshot_after_cross_game_clear(self) -> None:
-        ov = self.ov
-        snap = _snap(phase="game_over", turn=9, review=[], our_turns=3)
-        captured = {3: {"mana": 3, "advice": ["打脸"], "actions": ["火球术"]}}
-        # 模拟 AI 往返期间开了新局：共享集合被清空
-        ov._disagree_turns = set()
-        ov._advice_by_turn = {}
-        with mock.patch.object(ui_ai_mod.ai_mod, "review", return_value=([], [])), \
-                mock.patch.object(ui_ai_mod.memory, "add_lessons"), \
-                mock.patch.object(ui_ai_mod.memory, "add_tunings"), \
-                mock.patch.object(ui_ai_mod, "threading") as fake:
-            ov._ai_review_worker(snap, [3], captured)
-        calls = [c for c in fake.Thread.call_args_list
-                 if c[1].get("target") == ov._feedback_worker]
-        self.assertEqual(len(calls), 1, "跨局后仍要用快照启动反馈线程")
-        turns, advice = calls[0][1]["args"]
-        self.assertEqual(turns, [3])
-        self.assertEqual(advice[3]["actions"], ["火球术"])
 
 
 if __name__ == "__main__":

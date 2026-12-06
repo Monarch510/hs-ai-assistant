@@ -1,9 +1,9 @@
 """第 4 轮审查「数据 / 学习 / AI / 元信息层」修复的回归护栏。
 
 只依赖标准库；所有落盘都用 tempfile / mock 改道，绝不碰真实 data/。
-对应审查项：D1 按局去重、D2 保留真值、D3 留牌优化目标、D4 原子写+窗口、
-D6 读盘守卫、D7 截断保留坏行、D9 原子轮转、D10 predict 兼容 list、
-D11 retrospect 过滤 token。
+对应审查项：D1 按局去重、D3 留牌优化目标、D4 原子写、D6 读盘守卫、
+D7 截断保留坏行、D9 原子轮转、D10 predict 兼容 list、D11 retrospect 过滤 token。
+观测自举相关项（D2 真值回填、D4③ 重聚类窗口、calibrate）已随链路一并移除。
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hsai import advisor, cli_learn, learn_absorb, learn_calibrate, learn_optimize
+from hsai import cli_learn, learn_optimize
 from hsai import learn_weights, logutil, memory, mulligan, review
 from hsai import learn as learn_facade
 from hsai import meta as meta_mod
@@ -76,46 +76,6 @@ class TuningsGameIdTest(unittest.TestCase):
         self.assertAlmostEqual(out["tempo"]["agree"], 0.67)
 
 
-# D2：backfill_truth 算不出归属时保留原 truth，别抹成 None
-class BackfillTruthTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.path = Path(self._tmp.name) / "obs.jsonl"
-        self.cards = CardDB([
-            Card(id="M1", name="火球", card_class="MAGE", type="SPELL"),
-            Card(id="M2", name="寒冰箭", card_class="MAGE", type="SPELL"),
-        ])
-        self.meta = MetaDB([
-            Archetype(id="a", name="法师·甲", card_class="MAGE", prior=1.0,
-                      cards={"M1": 2, "M2": 2}),
-        ], self.cards)
-
-    def tearDown(self) -> None:
-        self._tmp.cleanup()
-
-    def _read_first(self) -> dict:
-        return json.loads(self.path.read_text(encoding="utf-8").splitlines()[0])
-
-    def test_existing_truth_is_preserved_when_no_attribution(self) -> None:
-        row = {"opp_class": "MAGE", "truth": {"arch": "xxx", "trusted": True},
-               "revealed": [], "unexpected_cards": ["OLD"]}
-        self.path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
-        rep = learn_calibrate.backfill_truth(self.cards, self.meta, observations_path=self.path)
-        self.assertTrue(rep["written"])
-        got = self._read_first()
-        self.assertEqual(got["truth"], {"arch": "xxx", "trusted": True})
-        self.assertEqual(got["unexpected_cards"], ["OLD"])
-
-    def test_truth_is_filled_when_revealed_can_be_attributed(self) -> None:
-        row = {"opp_class": "MAGE", "revealed": [["M1", 2], ["M2", 3]]}
-        self.path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
-        rep = learn_calibrate.backfill_truth(self.cards, self.meta, observations_path=self.path)
-        self.assertEqual(rep["filled"], 1)
-        got = self._read_first()
-        self.assertTrue(got.get("truth"))
-        self.assertEqual(got["truth"]["arch"], "a")
-
-
 # D4①：meta.save() 用 tmp + os.replace，写一半失败不破坏已存的原型文件
 class MetaAtomicWriteTest(unittest.TestCase):
     def test_replace_failure_keeps_original_file(self) -> None:
@@ -144,24 +104,6 @@ class MetaAtomicWriteTest(unittest.TestCase):
             self.assertEqual(loaded.get("keep").name, "保留")
 
 
-# D4③：全量重聚类 O(n²)，只取最近 K 局参与
-class AbsorbRecentWindowTest(unittest.TestCase):
-    def test_only_recent_window_is_clustered(self) -> None:
-        rows = [{"opp_class": "MAGE"} for _ in range(1000)]
-        captured: dict[str, int] = {}
-
-        def fake_build(obs, cards, *, min_games, threshold):
-            captured["len"] = len(obs)
-            return []
-
-        with mock.patch.object(learn_absorb, "load_observations", return_value=rows), \
-             mock.patch.object(learn_absorb, "build_from_observations", side_effect=fake_build):
-            stats_out: dict = {}
-            learn_absorb.absorb_observations(CardDB([]), MetaDB([]), stats_out=stats_out)
-        self.assertEqual(captured["len"], 500)
-        self.assertEqual(stats_out["observations"], 500)
-
-
 # D6：坏行 isinstance 守卫 + JSONL 坏字节行只让那一行坏掉
 class JsonlReadGuardTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -179,20 +121,12 @@ class JsonlReadGuardTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def test_loaders_return_only_dict_rows(self) -> None:
-        obs = advisor.load_observations(self.path)
-        self.assertEqual(len(obs), 2)
-        self.assertIsInstance(obs[0], dict)
+    def test_loader_returns_only_dict_rows(self) -> None:
         games = review.load_games(self.path)
         self.assertEqual(len(games), 2)
         self.assertIsInstance(games[0], dict)
         # 坏字节行只让那一行坏掉，两条好行都还在
         self.assertEqual(len(memory._read_jsonl(self.path)), 2)
-
-    def test_calibrate_priors_does_not_crash_on_bad_bytes(self) -> None:
-        rep = learn_calibrate.calibrate_priors(MetaDB([]), CardDB([]), self.path)
-        self.assertEqual(rep["rows"], 2)
-        self.assertGreaterEqual(rep["total_rows"], 1)
 
 
 # D7：_append_jsonl 截断按原始行切尾，尾窗内的坏行原样保留
@@ -338,8 +272,7 @@ class MulliganWriteGateTest(unittest.TestCase):
 
     def test_cmd_learn_mulligan_no_write_without_improvement(self) -> None:
         args = argparse.Namespace(
-            backfill=False, dry_run=False, mulligan=True,
-            games=1, rounds=1, seed=7, force=False,
+            mulligan=True, games=1, rounds=1, seed=7, force=False,
         )
         report = mock.Mock()
         report.as_dict.return_value = {}

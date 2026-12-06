@@ -75,26 +75,52 @@ def launch(port: int = DEFAULT_PORT, prompt: str | None = None,
         return False, "没找到 dsh：请手动打开 DeepSeek Harness"
     url = f"http://127.0.0.1:{port}/"
     if not _port_free(port):
-        # 已经开着一个就别再起第二个（同端口起不来，还会弹一串版本警告）
+        # 已经开着一个就别再起第二个（同端口起不来，还会弹一串版本警告）。
+        # 不带 token：进程启动 token 只对拉起它的终端打印一次，这里拿不到；
+        # 靠浏览器里还没过期的会话 cookie（30 天）放行，过期了会提示重开。
         webbrowser.open(url)
         msg = f"已在 {url} 打开"
         return True, (msg + "；清单已交给 DSH" if queued else msg)
     cmd = [str(cli), "web", "--port", str(port), "--no-open"]
     try:
-        subprocess.Popen(
+        proc = subprocess.Popen(
             cmd,
             cwd=str(Path.home()),
-            stdout=subprocess.DEVNULL,
+            # 不能 DEVNULL：带 token 的入口 URL 只往 stdout 打一次，要截住它
+            stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"起 dsh 失败：{type(exc).__name__}"
-    # 服务要几秒才监听：等一会儿再开浏览器，否则会看到「无法访问」
-    threading.Timer(6.0, lambda: webbrowser.open(url)).start()
-    msg = f"正在启动 DSH（{url}），几秒后自动打开"
+    threading.Thread(target=_open_when_ready, args=(proc, url), daemon=True).start()
+    msg = f"正在启动 DSH（{url}），就绪后自动打开"
     return True, (msg + "；清单已交给 DSH" if queued else msg)
+
+
+def _open_when_ready(proc: subprocess.Popen, url: str) -> None:
+    """从 dsh 自己的 stdout 里截带启动 token 的 URL，拿到就开它，再放开裸地址。
+
+    裸地址打开会被栅栏挡下（401「authentication required」）；token URL 打开后
+    会种下 30 天的会话 cookie，以后裸地址就能直接进。token 只往 stdout 打一次，
+    所以必须在这里截住，丢了就只能去拉起它的终端里找。
+    """
+    authed_url: str | None = None
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        line = line.strip()
+        if line.startswith("dsh web: http"):
+            authed_url = line.split("dsh web: ", 1)[1].strip()
+            break
+    try:
+        proc.stdout.close()
+    except OSError:
+        pass
+    webbrowser.open(authed_url or url)
 
 
 def _port_free(port: int) -> bool:

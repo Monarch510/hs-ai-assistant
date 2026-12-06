@@ -12,31 +12,90 @@ from .tag_rules import TAG_ORDER
 from .ui_theme import WEIGHT_REASON_WORDS, WEIGHT_TOP_N
 
 
+HUD_ROWS = ("血量", "护甲", "手牌数", "牌库数", "场攻")
+
+
+def _hud_values(side: dict[str, Any]) -> dict[str, Any]:
+    """对战信息共用的取值：竖列表和旧的一行式都从这里读，口径不会分叉。"""
+    board = [m for m in (side.get("board") or []) if m.get("atk")]
+    weapon = side.get("weapon") or {}
+    return {
+        "hp": side.get("health") or 0,
+        "armor": side.get("armor") or 0,
+        "board_atk": sum(int(m.get("atk") or 0) for m in board),
+        "weapon_atk": weapon.get("atk") or 0,
+        "weapon": weapon,
+        "deck": side.get("deck_count"),
+        "estimated": bool(side.get("deck_estimated")),
+        "hand": side.get("hand_count"),
+    }
+
+
+def hud_table(side: dict[str, Any]) -> dict[str, str]:
+    """竖列表的五行值。读不到就「未知」，真 0 照写 0，别让人误判斩杀线。"""
+    v = _hud_values(side)
+    deck = v["deck"]
+    return {
+        "血量": str(v["hp"]),
+        "护甲": str(v["armor"]),
+        "手牌数": "未知" if v["hand"] is None else str(v["hand"]),
+        "牌库数": ("未知" if deck is None else
+                 f"约{deck}" if v["estimated"] else str(deck)),
+        "场攻": str(v["board_atk"] + v["weapon_atk"]),
+    }
+
+
+def hud_extra(side: dict[str, Any], label: str) -> str:
+    """竖列表下方的附加行：奥秘/武器/任务/持续法术，各自成行。"""
+    v = _hud_values(side)
+    lines: list[str] = []
+    secrets = side.get("secrets") or []
+    if secrets:
+        # 隐藏奥秘没有 cardId：数量照算，但标出「认不出是哪张」
+        hidden = sum(1 for s in secrets if not s)
+        text = f"{label} 奥秘 {len(secrets)}"
+        if hidden:
+            text += f"（未知 {hidden}）"
+        lines.append(text)
+    weapon_atk = v["weapon_atk"]
+    if weapon_atk:
+        dur = v["weapon"].get("durability")
+        lines.append(f"{label} 武器 {weapon_atk}/{dur if isinstance(dur, int) else 1}")
+    for quest in side.get("quests") or []:
+        name = quest.get("name") or "未知任务"
+        progress = quest.get("progress")
+        total = quest.get("total")
+        lines.append(f"{label} 任务 {name} "
+                     f"{'?' if progress is None else progress}/"
+                     f"{'?' if total is None else total}")
+    ongoing = side.get("ongoing") or []
+    if ongoing:
+        names = "、".join(str(o.get("name") or "未知") for o in ongoing)
+        lines.append(f"{label} 持续法术 {len(ongoing)}（{names}）")
+    return "\n".join(lines)
+
+
 def hud_row(side: dict[str, Any], label: str) -> str:
-    """面板「对战信息」：第一行是双方数值，任务 / 持续法术各自成行。
+    """面板「对战信息」旧的一行式输出：第一行是双方数值，任务 / 持续法术各自成行。
 
     SECRET 区混着奥秘、任务、咒符三类，别把任务数量算进「奥秘」。
     抽成模块级函数是为了能直接测：以前它是 _render 里的闭包，只能靠截图看。
     """
-    hp = side.get("health") or 0
-    armor = side.get("armor") or 0
-    board = [m for m in (side.get("board") or []) if m.get("atk")]
-    atk = sum(int(m.get("atk") or 0) for m in board)
-    weapon = side.get("weapon") or {}
-    weapon_atk = weapon.get("atk") or 0
+    v = _hud_values(side)
+    hp, armor, weapon_atk = v["hp"], v["armor"], v["weapon_atk"]
+    board_atk = v["board_atk"]
+    deck, hand = v["deck"], v["hand"]
     # 对手没有抽牌标签时牌库是粗估，界面上要看得出来，别当成实测值
-    deck = side.get("deck_count")
     if deck is None:
         deck_text = "未知"          # 读不到就显示未知，别把 None 摆上面板
     else:
-        deck_text = f"约{deck}" if side.get("deck_estimated") else str(deck)
-    hand = side.get("hand_count")
+        deck_text = f"约{deck}" if v["estimated"] else str(deck)
     # 血量和护甲分开两个数，别把甲加进血里让人误判斩杀线；墓地数不再摆上来
     parts = [f"{label} {hp} 血"]
     if armor:
         parts.append(f"{armor} 甲")
     parts += [f"手牌 {'未知' if hand is None else hand}",
-              f"牌库 {deck_text}", f"场攻 {atk + weapon_atk}"]
+              f"牌库 {deck_text}", f"场攻 {board_atk + weapon_atk}"]
     secrets = side.get("secrets") or []
     if secrets:
         # 隐藏奥秘没有 cardId：数量照算，但标出「认不出是哪张」
@@ -46,7 +105,7 @@ def hud_row(side: dict[str, Any], label: str) -> str:
             text += f"（未知 {hidden}）"
         parts.append(text)
     if weapon_atk:
-        dur = weapon.get("durability")
+        dur = v["weapon"].get("durability")
         parts.append(f"武器 {weapon_atk}/{dur if isinstance(dur, int) else 1}")
     lines = [" · ".join(parts)]
     # 任务 / 持续法术各自成行：混进「奥秘 N」会把任务的进度也当成奥秘数

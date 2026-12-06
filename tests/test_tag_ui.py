@@ -24,7 +24,7 @@ from hsai.ui import Overlay, _weight_summary  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
-# docs/card-tagging/DYNAMIC-WEIGHTS.md §7 的实际快照样例
+# 真实快照样例
 SAMPLE = {
     "weights": {
         "单解": 0.99, "群解": 1.03, "站场": 0.95, "增益": 0.56, "减益": 0.75,

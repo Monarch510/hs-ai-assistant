@@ -65,6 +65,7 @@ Power.log ──► logwatch ──► powerlog ──► state ──┐
 
 ```powershell
 python -m hsai deck add|mine <卡组代码>       # 导入对手 / 登记自己的卡组
+python -m hsai deck list|show [id]            # 列出 / 查看自己的卡组（Decks.log 同步）
 python -m hsai cards --update                 # 更新卡牌库
 python -m hsai setup-log                      # 开启炉石日志（之后完全退出游戏重启）
 python -m hsai replay <日志文件>              # 离线解析，输出快照 JSON
@@ -72,16 +73,16 @@ python -m hsai log                            # 终端跟随日志
 python -m hsai mulligan WARRIOR 寒冰箭        # 离线测留牌
 python -m hsai sim <原型A> <原型B>            # 自对弈
 python -m hsai learn [--rounds N]             # 自对弈 + 坐标轮换爬山优化权重
-python -m hsai learn --backfill               # 给老对局补真值标签
-python -m hsai meta build|rebuild|calibrate   # 原型库：聚类 / 重聚类 / 校准先验
+python -m hsai meta sync-box [--days 7]       # 从炉石盒子同步对手原型（7 天标准）
+python -m hsai meta import --file <卡组表>     # 导入外部卡组表
 python -m hsai tags                           # 12 类卡牌功能标签
 python -m hsai review [-n 3]                  # 复盘最近几局的斩杀/空过法力
-python -m hsai stats                          # 对局统计
 python -m hsai tunings [--apply]              # AI 攒下的参数建议（默认只读，--apply 才写权重）
 ```
 
-`meta rebuild` 先备份；`tunings --apply` 走增量水位，重复执行不会叠加权重。
-真要大幅改权重走 `hsai learn` 自对弈，不靠 AI 一句话。
+`meta sync-box` 先备份旧库；`tunings --apply` 走增量水位，重复执行不会叠加权重。
+对手原型只来自盒子同步或导入，不再从对局记录自举。真要大幅改权重走
+`hsai learn` 自对弈，不靠 AI 一句话。
 
 ## 测试
 
@@ -106,7 +107,7 @@ python -m unittest discover tests -p "test_[!s]*.py"   # 跳过较慢的自对�
 | `cards_zhCN.json` | `cards.py` | 卡牌库缓存（首次下载） |
 | `effects.json` | 人维护，`model.py` 读 | 效果正则规则表，**唯一入库**的 data 文件 |
 | `meta/<id>.json` | `meta.py` | 卡组原型，一原型一文件，`cards` 带名称/费用/张数按费用升序 |
-| `observations.jsonl` | `advisor.py` | 每局一行，预测值与真值分开存；学习只吃 `truth` |
+| `decks/<id>.json` | `decks.py` | 自己的卡组，一套一文件（`mine_`/`log_` 前缀）；`cards` 是重复 N 次的牌 id |
 | `games.jsonl` / `lessons.jsonl` / `cases.jsonl` | `review.py` / `ai.py` / `memory.py` | 对局记录 / 教训 / 案例 |
 | `advice_tuning.jsonl` | `memory.py` / `cli_stats.py` | AI 参数建议 + 已应用水位 |
 | `window.json` | `ui.py` | 两窗摆位、透明度、字号、折叠状态 |

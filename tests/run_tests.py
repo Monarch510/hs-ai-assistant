@@ -52,13 +52,13 @@ tempfile._os.mkdir = _mkdir_open
 TESTS_DIR = os.path.join(ROOT, "tests")
 
 # 组名 -> 该组关心的 hsai 子模块前缀。前缀按「模块名等于它或以它加下划线开头」匹配，
-# 所以 model 命中 model / model_effects / model_eval，learn 命中 learn / learn_absorb。
+# 所以 model 命中 model / model_effects / model_eval，learn 命中 learn / learn_optimize。
 GROUP_DEPS: dict[str, tuple[str, ...]] = {
     "engine": ("model", "policy"),
     "state": ("state", "powerlog", "live", "logwatch"),
     "data": ("cards", "effects", "effect", "decks", "tags", "tag_rules",
              "tag_weights", "paths", "mulligan", "meta", "infer"),
-    "learn": ("learn", "memory", "ai", "feedback", "review", "sim"),
+    "learn": ("learn", "memory", "ai", "review", "sim"),
     "cli": ("cli",),
     "ui": (),  # 特殊：看是否 import 了 tests._ui_support
 }
@@ -66,7 +66,7 @@ GROUP_DEPS: dict[str, tuple[str, ...]] = {
 
 def _imports(path: str) -> tuple[set[str], set[str]]:
     """返回 (import 的 hsai 子模块名, import 的 tests 子模块名)。"""
-    tree = ast.parse(open(path, encoding="utf-8").read())
+    tree = ast.parse(open(path, encoding="utf-8-sig").read())
     hsai: set[str] = set()
     local: set[str] = set()
     for node in ast.walk(tree):

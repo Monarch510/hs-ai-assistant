@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .card_score import effect_strength, scalar
 from .cards import CardDB
 from .model import Board, Effect, parse_effect
 from .model_effects import unit_spell_damage
@@ -32,12 +33,16 @@ def _spell_damage_on_board(board: Board, side: int, cards) -> int:
 def score_choice(card, effect, board: Board, side: int, mana: int,
                  *, deck_theme: str = "", spell_damage: int = 0,
                  hand_spells: int = 0, opp_fast: bool = False,
-                 tripled: bool = False) -> tuple[float, str]:
+                 tripled: bool = False, card_value: float | None = None,
+                 card_power_scale: float = 0.0) -> tuple[float, str]:
     """给一个发现/抉择选项打分，返回 (分数, 理由)。
 
     分六层，从上到下依次叠加：当回合可打 → 立即收益 → 卡组主题
-    → 场上加成 → 手牌组合 → 对手形态。
+    → 场上加成 → 手牌组合 → 对手形态。第七层是单卡分（card_score），
+    由 card_power_scale 控制；未建模的牌（effect.known=False）不吃这一层。
     """
+    if effect is None:
+        effect = parse_effect(card) if card is not None else Effect(known=False)
     score = 0.0
     reasons: list[str] = []
     foe = board.sides[1 - side]
@@ -128,6 +133,14 @@ def score_choice(card, effect, board: Board, side: int, mana: int,
         if effect.draw:
             score += 0.6
 
+    if card_power_scale:
+        # 未建模的牌（effect.known=False）不吃单卡分，否则快攻对局会偏向它。
+        # 上层 pick_choice 会算好 card_value 传进来；直接调本函数且效果已知时才现算。
+        if card_value is None and effect.known and card is not None:
+            card_value = scalar(effect_strength(card))
+        if card_value is not None:
+            score += card_power_scale * card_value
+
     return score, "，".join(reasons[:3])
 
 def _cthun_choice(board: Board, side: int, options: list, cards: CardDB
@@ -140,10 +153,17 @@ def _cthun_choice(board: Board, side: int, options: list, cards: CardDB
       ③ 缺血 / 对面有大随从 → 凝视
       ④ 其余             → 仆从
     用过的技能照样能选，只是排在同档未用过的后面。
+    只差最后一个、或帝国之眼已经在手时，补齐四技能触发四倍优先于单次收益。
     """
     me, foe = board.sides[side], board.sides[1 - side]
     names = [str(o.get("name") or "") for o in options]
     used = set(getattr(me, "cthun_used", set()) or set())
+    missing = [s for s in CTHUN_SKILL_NAMES if s not in used]
+    imperial = any(
+        c is not None and "帝国之眼" in (getattr(c, "name", "") or "")
+        for c in (me.hand or ())
+    )
+    finish = len(missing) <= 1 or (imperial and len(missing) <= 2)
 
     race = race_plan(board, side, cards, 1.5)
     my_minions = [u for u in me.board if u.alive]
@@ -168,6 +188,8 @@ def _cthun_choice(board: Board, side: int, options: list, cards: CardDB
         if not n:
             continue
         tier, why = tiers.get(n, (5, "克苏恩技能"))
+        if finish and n in missing:
+            tier, why = 0, f"集齐四技能：补上还没触发的{n}"
         rank = 0 if n not in used else 1          # 同档时未用过的优先
         cand = (tier, rank, i, why)
         if best is None or cand[:3] < best[:3]:
@@ -178,7 +200,7 @@ def _cthun_choice(board: Board, side: int, options: list, cards: CardDB
 
 def pick_choice(options: list, board: Board, cards, side: int, mana: int,
                 *, deck_cards=None, opp_fast: bool = False,
-                tripled: bool = False) -> tuple[int, str, float]:
+                tripled: bool = False, card_power_scale: float = 0.0) -> tuple[int, str, float]:
     """从发现/抉择选项里挑一个。返回 (下标, 理由, 与第二名的分差)。"""
     if not options:
         return 0, "", 0.0
@@ -207,10 +229,12 @@ def pick_choice(options: list, board: Board, cards, side: int, mana: int,
         if card is None:
             scored.append((-9.0, idx, "认不出这张牌"))
             continue
+        card_value = scalar(effect_strength(card)) if effect.known else None
         score, why = score_choice(card, effect, board, side, mana,
                                   deck_theme=theme, spell_damage=spell_damage,
                                   hand_spells=hand_spells, opp_fast=opp_fast,
-                                  tripled=tripled)
+                                  tripled=tripled, card_value=card_value,
+                                  card_power_scale=card_power_scale)
         scored.append((score, idx, why))
     scored.sort(key=lambda x: -x[0])
     best_score, best_idx, best_why = scored[0]

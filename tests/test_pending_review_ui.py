@@ -1,6 +1,6 @@
 """复盘窗里的「待补牌」一行 + 「去 DSH 处理」按钮。
 
-按钮只在点了才动作，且不碰解析规则：清单进剪贴板、起 DSH 窗口。
+按钮只在点了才动作，且不碰解析规则：清单进剪贴板 + 显示粘贴提醒。
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from tkinter import TclError
 from unittest import mock
 
 from hsai import cards, effects_pending
@@ -41,7 +42,6 @@ class PendingLineTest(unittest.TestCase):
             mock.patch.object(ui_mod, "STATE_PATH", root / "window.json"),
             mock.patch.object(ui_mod, "LAST_REVIEW_JSON", root / "last_review.json"),
             mock.patch.object(ui_mod, "EFFECTS_PENDING_JSONL", self.pending),
-            mock.patch.object(ui_mod, "ADVICE_FEEDBACK_JSONL", root / "fb.jsonl"),
             mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", root / "adv.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ui_mod.ai_mod, "is_ready", return_value=False),
@@ -55,6 +55,19 @@ class PendingLineTest(unittest.TestCase):
         self.ov._last_review = {"result": "win", "turns": 5, "findings": [], "issues": []}
 
     def test_counts_pending_cards(self) -> None:
+        # 「神秘法术」是可解析的（造成$3点伤害），prune=True 会清掉它 → 一行都不显示
+        self.ov._render_last_review()
+        self.assertFalse(any("张牌的效果引擎认不出" in t for t in _texts(self.ov.body)),
+                         _texts(self.ov.body))
+        # 且 pending 文件本身被精简了
+        self.assertEqual(effects_pending.load_pending(self.pending), [])
+
+    def test_unparseable_card_still_shows(self) -> None:
+        """不可解析的牌还在清单里，UI 照常提示有几张。"""
+        self.pending.write_text(
+            json.dumps({"name": "查无此牌", "id": "T_X", "cost": None,
+                        "type": "SPELL", "text": ""}, ensure_ascii=False) + "\n",
+            encoding="utf-8")
         self.ov._render_last_review()
         self.assertTrue(any("1 张牌的效果引擎认不出" in t for t in _texts(self.ov.body)),
                         _texts(self.ov.body))
@@ -64,17 +77,51 @@ class PendingLineTest(unittest.TestCase):
         self.ov._render_last_review()
         self.assertFalse(any("认不出" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
 
-    def test_click_launches_dsh_with_prompt(self) -> None:
+    def _unparseable_card(self) -> list[dict]:
+        self.pending.write_text(
+            json.dumps({"name": "查无此牌", "id": "T_X", "cost": None,
+                        "type": "SPELL", "text": ""}, ensure_ascii=False) + "\n",
+            encoding="utf-8")
+        return effects_pending.load_pending(self.pending)
+
+    def test_click_copies_prompt_and_shows_notice(self) -> None:
+        # 用一张 db 没有 + text 不可解析的牌，prune=True 才会保留
+        rows = self._unparseable_card()
         self.ov._render_last_review()
-        buttons = [w for w in _walk(self.ov.body) if _label_text(w) == "去 DSH 处理"]
-        self.assertTrue(buttons, "复盘里应有「去 DSH 处理」")
-        rows = effects_pending.load_pending(self.pending)
-        with mock.patch("hsai.dsh_bridge.launch", return_value=(True, "已启动")) as launched:
-            self.ov._open_dsh_for_pending(rows)
-        self.assertTrue(launched.called)
-        prompt = launched.call_args.kwargs["prompt"]
-        self.assertIn("神秘法术", prompt)
-        self.assertEqual(launched.call_args.kwargs["workspace_path"], str(Path(__file__).resolve().parent.parent))
+        self.assertTrue(any(_label_text(w) == "去 DSH 处理" for w in _walk(self.ov.body)),
+                        "复盘里应有「去 DSH 处理」")
+
+        # 点按钮 = 复制 prompt，不自动开会话
+        with mock.patch.object(self.ov.root, "clipboard_clear") as cleared, \
+             mock.patch.object(self.ov.root, "clipboard_append") as appended, \
+             mock.patch("hsai.dsh_bridge.launch") as launched:
+            self.ov._copy_dsh_prompt(rows)
+        self.assertFalse(launched.called, "不该再自动新建 DSH 会话")
+        self.assertTrue(cleared.called)
+        self.assertIn("查无此牌", appended.call_args.args[0])
+        self.assertIn("【任务】", appended.call_args.args[0])
+        self.assertTrue(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+
+    def test_copy_failure_shows_notice(self) -> None:
+        rows = self._unparseable_card()
+        self.ov._render_last_review()
+        self.ov.root.clipboard_append = mock.Mock(side_effect=TclError("no clipboard"))
+        self.ov._copy_dsh_prompt(rows)
+        self.assertTrue(any("复制失败" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+
+    def test_review_material_alone_still_shows_button(self) -> None:
+        """没有待补牌，但有一局复盘 → 仍能去 DSH 让它写复盘。"""
+        self.pending.write_text("", encoding="utf-8")
+        self.ov._render_last_review()
+        self.assertTrue(any(_label_text(w) == "去 DSH 处理" for w in _walk(self.ov.body)))
+
+        with mock.patch.object(self.ov.root, "clipboard_clear"), \
+             mock.patch.object(self.ov.root, "clipboard_append") as appended:
+            self.ov._copy_dsh_prompt([])
+        prompt = appended.call_args.args[0]
+        self.assertIn("【素材一】本局事实", prompt)
+        self.assertIn("5 回合", prompt)
+        self.assertNotIn("【素材三】", prompt)
 
 
 class FinishGameWritesPendingTest(unittest.TestCase):

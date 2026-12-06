@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from dataclasses import fields as dataclass_fields
+from dataclasses import MISSING, fields as dataclass_fields
 from unittest import mock
 
 from hsai import cards, model
@@ -47,7 +47,8 @@ def _parse(text: str = MARK) -> Effect:
 class FieldCoverageTest(unittest.TestCase):
     def test_every_key_in_table_reaches_effect(self) -> None:
         """表里出现过的每个 effect 键，都必须真的落到返回的 Effect 上。"""
-        defaults = {f.name: f.default for f in dataclass_fields(Effect)}
+        defaults = {f.name: (f.default_factory() if f.default_factory is not MISSING
+                             else f.default) for f in dataclass_fields(Effect)}
         keys = sorted({k for pat in _patterns()
                        for k in (pat.get("effect") or {}) if k not in MODIFIERS})
         self.assertTrue(keys, "效果表里没有任何字段，用例失去意义")
@@ -55,8 +56,13 @@ class FieldCoverageTest(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(key, defaults, f"{key} 不是 Effect 的字段")
                 default = defaults[key]
-                # 数值字段给 2（顺带验证「非零默认值也能写」），布尔字段给 True
-                probe = 2 if isinstance(default, int) and not isinstance(default, bool) else True
+                # 数值字段给 2（顺带验证「非零默认值也能写」），列表字段给 [2]，布尔字段给 True
+                if isinstance(default, int) and not isinstance(default, bool):
+                    probe = 2
+                elif isinstance(default, list):
+                    probe = [2]
+                else:
+                    probe = True
                 with mock.patch.object(model, "_EFFECT_TABLE", _table(_rule(**{key: probe}))):
                     eff = _parse()
                 self.assertEqual(getattr(eff, key), probe, f"{key} 没被 parse_effect 搬过来")
@@ -94,7 +100,7 @@ class RealTableTest(unittest.TestCase):
 
     def test_former_dead_rules_now_apply(self) -> None:
         self.assertEqual(self._eff("图腾物证").summon_count, 4)
-        self.assertEqual(self._eff("演武仪式").summon_count, 3)
+        self.assertEqual(self._eff("演武仪式").summon_costs, [3, 2, 1])
         self.assertEqual(self._eff("死亡绽放").summon_count, 2)
         self.assertEqual(self._eff("休养").summon_count, 2)
         self.assertTrue(self._eff("安保盲区").discover)

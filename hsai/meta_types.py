@@ -32,10 +32,11 @@ class Archetype:
     # 看到「不在这套牌里」的牌时给多大概率。普通卡组极低（几乎不可能），
     # 但「备阵/偷牌/复制」类卡组会真的打出对手的牌，必须放宽，否则会被误杀。
     unexpected: float = 1e-4
-    # 校准前的先验。`meta calibrate` 每次都从它重新混合，而不是在当前 prior 上
-    # 再混一次 —— 否则同一个命令跑三遍，先验会被逐步「洗」成观测频率。
+    # 降权前的先验，留着以便核对「其他」的原始占比。
     # None 表示老文件没这个字段，退化成用当前的 prior。
     prior_base: float | None = None
+    # 盒子里的原始使用率。降权后仍能核对「其他」原来是多大占比
+    share: float | None = None
 
     @property
     def class_cn(self) -> str:
@@ -67,6 +68,7 @@ class Archetype:
             "source": self.source,
             "note": self.note,
             "unexpected": self.unexpected,
+            **({"share": round(self.share, 4)} if self.share is not None else {}),
         }
 
 
@@ -131,10 +133,13 @@ def _archetype_from_dict(d: dict[str, Any]) -> Archetype | None:
     prior = d.get("prior", 1.0)
     unexpected = d.get("unexpected", 1e-4)
     base = d.get("prior_base")
+    share = d.get("share")
     # 手改把数值写成中文/数组时别让 float() 抛穿，整份当解析失败留着给人看
     if not all(isinstance(v, (int, float)) for v in (prior, unexpected)):
         return None
     if base is not None and not isinstance(base, (int, float)):
+        return None
+    if share is not None and not isinstance(share, (int, float)):
         return None
     cards = _cards_from_json(d.get("cards") or [])
     if cards is None:
@@ -151,6 +156,7 @@ def _archetype_from_dict(d: dict[str, Any]) -> Archetype | None:
         unexpected=float(unexpected),
         # 老文件没有这个字段 —— 留 None，校准时会退化用当前 prior 当起点
         prior_base=float(base) if base is not None else None,
+        share=float(share) if share is not None else None,
     )
 
 

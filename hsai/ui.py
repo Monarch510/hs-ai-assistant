@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import threading
 import time
 import tkinter as tk
 from tkinter import messagebox
@@ -23,12 +24,13 @@ from typing import Any
 
 from .advisor import Advisor
 from . import ai as ai_mod
+from . import decks as decks_mod
 from . import logutil
 from . import cards as cards_mod
 from .cards import CardDB
 from .live import SourceManager
 from .paths import (
-    ADVICE_FEEDBACK_JSONL, ADVICE_LOG_JSONL, DATA_DIR, EFFECTS_PENDING_JSONL,
+    ADVICE_LOG_JSONL, DATA_DIR, EFFECTS_PENDING_JSONL,
     LAST_REVIEW_JSON, WINDOW_JSON,
 )
 from .state import GameState
@@ -134,7 +136,6 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self._last_snap: dict[str, Any] | None = None   # 最近一帧快照，记案例时要取回合/法力
         self._case_buf: list[dict] = []          # 本局的决策案例，结束时一次性入库
         self._cases_flushed = False
-        self._ai_reviewed = False
         # 折叠状态的区块标题（存在 window.json 的 collapsed_sections 里）。
         # 不能和窗口自身的 collapsed 共用一个键：那个是布尔，这里读成列表，
         # 上次退出时窗口是收起的就会 set(True) 崩在启动阶段。
@@ -154,12 +155,6 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self._review_deadline: float | None = None
         self._last_state: GameState | None = None
         self._last_game_ts = ""
-        self._ai_lessons: list[str] = []
-        # 被点了「不赞同」的回合（局后交给 AI 分析）
-        self._disagree_turns: set[int] = set()
-        # 只认本局点 👎 产生的反馈，不再从文件读旧记录常驻；写盘在 _feedback_worker
-        self._feedback_items: list[dict[str, str]] = []
-        self._advice_by_turn: dict[int, dict[str, Any]] = {}
         self._effect_done: set[str] = set()      # 已处理过的牌名
         self._ai_turn: tuple[int, bool] | None = None
         self._fail_streak = 0         # 连续渲染失败次数
@@ -658,28 +653,17 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self._last_snap = snap
         self._cur_turn = int(snap.get("turn") or 0)
         if new_game:
-            self._ai_lessons = []                # 上一局的 AI 教训不能带到这局
-            self._disagree_turns = set()          # 不赞同标记也只属于一局
-            self._advice_by_turn = {}
             self._effect_done.clear()
             self._case_buf = []
             self._cases_flushed = False
-            self._ai_reviewed = False             # 复盘标志按局清零，否则第二局不再起复盘线程
             self._ai_conv = ai_mod.Conversation(ai_mod.ROUTE_SYSTEM, keep=ai_mod.KEEP_TURNS)
             self._ai_result = None               # 上局还没送到的 AI 结果别贴到新局
             self._ai_turn = None                 # 「本回合已问过」也只属于一局
-            self._feedback_items = []            # 上局的 👎 反馈不带到新局
             self._last_review = None             # 上局复盘不再常驻
             self._review_deadline = None         # 展示窗口按局清零
             self._last_review_shown = False      # 局末回到待机时重画一次复盘
             self._mull_seen_in_mulligan = False  # 新局重新判断有没有留牌阶段
             self._mull_boxes_used = 0
-
-        # 清零之后再写：新局第 1 回合的候选动作不能被自己的清零抹掉
-        _acts = snap.get("actions") or []
-        if _acts and self._cur_turn:
-            rec = self._advice_by_turn.setdefault(self._cur_turn, {})
-            rec["actions"] = list(_acts)
 
         phase = snap.get("phase")
         now = time.time()
@@ -855,6 +839,16 @@ def main(*, demo: bool = False, log_path: Path | None = None) -> int:
         return 0
 
     cards = cards_mod.load()
+    # Decks.log 落盘只在这儿做：窗口开着时后台慢慢同步，别拖住启动
+    def _sync_decks() -> None:
+        try:
+            n = decks_mod.sync(cards)
+            if n:
+                logutil.log(f"Decks.log 同步了 {n} 套卡组")
+        except OSError as exc:
+            logutil.log(f"Decks.log 同步失败：{exc}")
+
+    threading.Thread(target=_sync_decks, daemon=True).start()
     if not len(cards):
         try:
             messagebox.showerror("炉石 AI 助手", "卡牌库为空。请先运行：\n\npython -m hsai cards --update")

@@ -6,8 +6,10 @@ import math
 from typing import Any
 
 from . import tag_rules
+from .card_score import effect_strength, scalar
 from .cards import CardDB
-from .model import Board, evaluate
+from .model import Board, evaluate, parse_effect
+from .model_eval import DEFAULT_WEIGHTS, resource_score
 from .policy_actions import (
     Action, apply_action, categorize, legal_actions,
 )
@@ -17,6 +19,23 @@ from .policy_consts import (
 from .policy_lethal import _lethal_sequence, max_face_damage
 from .policy_race import _mode_allows, race_plan
 from .policy_threat import unit_threat
+
+
+def _discover_credit(board: Board, action: Action, side: int, weights) -> float:
+    """发现/拼装把一张牌换成另一张：evaluate 只看到手牌 -1，补回这张牌的资源分。"""
+    if action.kind != "play":
+        return 0.0
+    hand = board.sides[side].hand
+    if action.card_idx >= len(hand) or not parse_effect(hand[action.card_idx]).discover:
+        return 0.0
+    # 单独把这牌移走算它的边际资源分，避免把抽牌/回手也算进来
+    card = hand.pop(action.card_idx)
+    try:
+        without = resource_score(board.sides[side])
+    finally:
+        hand.insert(action.card_idx, card)
+    w = {**DEFAULT_WEIGHTS, **(weights or {})}
+    return (resource_score(board.sides[side]) - without) * w["hand"] * 1.2
 
 
 def _reason(before: Board, after: Board, action: Action, side: int) -> str:
@@ -54,6 +73,7 @@ def _tag_bonus(
     side: int,
     tag_weights: dict[str, float] | None,
     tag_scale: float,
+    card_power_scale: float = 0.0,
 ) -> float:
     """打出一张手牌能拿到的标签排序分；主路线和备选路线共用同一个口径。
 
@@ -67,10 +87,57 @@ def _tag_bonus(
     card = hand[action.card_idx] if 0 <= action.card_idx < len(hand) else None
     if card is None:
         return 0.0
-    return tag_scale * sum(
+    score = tag_scale * sum(
         tag_weights.get(t, 0.0)
         for t in tag_rules.TAG_ORDER if tag_rules.RULES[t](card)
     )
+    if card_power_scale:
+        # 单卡四基准等权合成。这里不再用 tag_weights 加权，_tag_bonus 已经逐标签
+        # 加过一次，再用 context_score 会二次计权。
+        score += card_power_scale * scalar(effect_strength(card))
+    return score
+
+def _plan_bonus(act: Action, side: int, before: Board, plan: dict | None) -> float:
+    """卡组计划：关键牌还没到手时，先打铺垫牌（权重表达不了跨回合的铺垫）。"""
+    if not plan or act.kind != "play":
+        return 0.0
+    hand = before.sides[side].hand
+    card = hand[act.card_idx] if 0 <= act.card_idx < len(hand) else None
+    if card is None or card.id not in {str(x) for x in plan.get("enablers") or ()}:
+        return 0.0
+    keys = {str(x) for x in plan.get("key") or ()}
+    if not keys:
+        return 0.0
+    have = {u.card_id for u in before.sides[side].board if getattr(u, "alive", True)}
+    have |= {c.id for c in hand if c is not None}
+    if keys & have:
+        return 0.0
+    return float(plan.get("bonus") or 0.0)
+
+def _gift_penalty(act: Action, side: int, board: Board, cards: CardDB) -> float:
+    """战吼「让对手随机从手牌召唤一个随从」的代价（脏鼠）。
+
+    身材不可知，模拟里不虚构随从；但只有我方有场面、或手里有当回合能打的
+    单解时才敢送——否则等于白给对手一个随从。
+    """
+    if act.kind != "play":
+        return 0.0
+    me = board.sides[side]
+    if not 0 <= act.card_idx < len(me.hand):
+        return 0.0
+    card = me.hand[act.card_idx]
+    if card is None or not parse_effect(card).summon_opp:
+        return 0.0
+    if any(u.alive for u in me.board):
+        return 0.0
+    for other in me.hand:
+        if other is None or other is card:
+            continue
+        eff = parse_effect(other)
+        if (eff.damage or eff.destroy) and (other.cost or 0) <= me.mana:
+            return 0.0
+    return -3.5
+
 
 def plan_turn(
     board: Board,
@@ -84,12 +151,18 @@ def plan_turn(
     opp_coeff: float = 1.5,
     tag_weights: dict[str, float] | None = None,
     tag_scale: float = TAG_WEIGHT_SCALE,
+    card_power_scale: float = 0.0,
+    plan: dict | None = None,
 ) -> dict[str, Any]:
     """贪心规划一整回合，返回路线 + 备选。
 
     `tag_weights` 是局势算出的 12 类标签权重（hsai/tag_weights.py），只给
     「打出手牌」的动作加同档排序分；不传（None）时行为与接标签权重之前一致。
+    `plan` 是卡组文件里手写的计划（key / enablers / bonus），只在关键牌未到手时
+    给铺垫牌加分——纯权重是在同一回合内比较的，表达不了「先铺垫、下回合兑现」。
     """
+    # 本回合路线也叫 plan，先接住参数，免得被后面的局部列表遮住。
+    deck_plan = plan
     working = board.clone()
     working.active = side
     baseline = evaluate(working, weights, aoe_risk, side)
@@ -128,10 +201,17 @@ def plan_turn(
             if nb.sides[1 - side].hero_hp <= 0:
                 score += 5_000
             raw = score - evaluate(working, weights, aoe_risk, side)
-            if raw <= 0.01 and nb.sides[1 - side].hero_hp > 0:
+            # 发现/拼装是「打出去换一张牌进来」：手牌张数没少，新牌下回合才进手，
+            # evaluate 只看到 -1，会把这类资源牌判成没改变整条丢掉。
+            credit = _discover_credit(working, act, side, weights)
+            raw += credit
+            # 必须在「没收益就跳过」之前加：铺垫牌本身可能 0 分，加了才排得进路线
+            raw += _plan_bonus(act, side, working, deck_plan)
+            raw += _gift_penalty(act, side, working, cards)
+            if raw <= 0.01 and not credit and nb.sides[1 - side].hero_hp > 0:
                 continue          # 什么也没改变的动作（例如没有效果的英雄技能）不参与排序
             gain = raw + PRIORITY_BONUS.get(categorize(act, working, nb, side), 0.0)
-            gain += _tag_bonus(act, working, side, tag_weights, tag_scale)
+            gain += _tag_bonus(act, working, side, tag_weights, tag_scale, card_power_scale)
             # 抽到的牌比看起来值钱：一张牌 ≈ 1.2，比 1 点血量（0.55）更该被看重
             if act.kind == "play":
                 before = len(working.sides[side].hand) - 1      # 打出去那张不在手里
@@ -213,10 +293,13 @@ def plan_turn(
         gain = evaluate(nb, weights, aoe_risk, side) - baseline
         if nb.sides[1 - side].hero_hp <= 0:
             gain += 5_000
+        gain += _plan_bonus(act, side, board, deck_plan)
         # 首个备选动作本身也要算标签分；后续动作由递归的 sub 负责，别重复加
-        gain += _tag_bonus(act, board, side, tag_weights, tag_scale)
+        gain += _tag_bonus(act, board, side, tag_weights, tag_scale, card_power_scale)
+        gain += _discover_credit(board, act, side, weights)
         sub = plan_turn(nb, cards, aoe_risk=aoe_risk, weights=weights, side=side, steps=2,
-                        with_alternatives=False, tag_weights=tag_weights, tag_scale=tag_scale)
+                        with_alternatives=False, tag_weights=tag_weights, tag_scale=tag_scale,
+                        card_power_scale=card_power_scale, plan=deck_plan)
         if gain + sub.get("gain", 0) <= 0.01 and nb.sides[1 - side].hero_hp > 0:
             continue          # 负收益动作不进备选，否则会出现「建议打幸运币」这种
         alts.append({

@@ -1,7 +1,7 @@
 """复盘不再常驻：启动不读旧记录、局末只展示本局且限时、超时收细条、新局清空。
 
-用户 (m04120) 的「两处都收口」：等待对局时别一直挂着上一局复盘，
-「不赞同复盘」只来自刚结束这一局。这里锁 5 条可自动验的行为，视觉靠全量冒烟兜住。
+用户 (m04120) 的「两处都收口」：等待对局时别一直挂着上一局复盘。
+这里锁可自动验的行为，视觉靠全量冒烟兜住。
 """
 
 from __future__ import annotations
@@ -36,18 +36,13 @@ class ReviewDisplayTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         self.review_path = root / "last_review.json"
-        self.feedback_path = root / "advice_feedback.jsonl"
-        # 磁盘上放着「上一局」的复盘与旧反馈：启动必须无视它们
+        # 磁盘上放着「上一局」的复盘：启动必须无视它
         self.review_path.write_text(
             json.dumps({"result": "win", "lessons": ["旧教训"],
                         "findings": [], "issues": []}), encoding="utf-8")
-        self.feedback_path.write_text(
-            json.dumps({"items": [{"lesson": "旧反馈", "rule": "旧规则"}]}) + "\n",
-            encoding="utf-8")
         patches = [
             mock.patch.object(ui_mod, "STATE_PATH", root / "window.json"),
             mock.patch.object(ui_mod, "LAST_REVIEW_JSON", self.review_path),
-            mock.patch.object(ui_mod, "ADVICE_FEEDBACK_JSONL", self.feedback_path),
             mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", root / "advice.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ui_mod.ai_mod, "is_ready", return_value=False),
@@ -70,10 +65,9 @@ class ReviewDisplayTest(unittest.TestCase):
         self.ov._last_state = self.st
         self.ov._last_game_ts = str(getattr(self.st, "_create_ts", "") or "")
 
-    def test_startup_ignores_old_review_and_feedback(self) -> None:
+    def test_startup_ignores_old_review(self) -> None:
         ov = self.ov
         self.assertIsNone(ov._last_review)
-        self.assertEqual(ov._feedback_items, [])
         self.assertIsNone(ov._review_deadline)
         self.assertTrue(ov.collapsed)
 
@@ -106,14 +100,12 @@ class ReviewDisplayTest(unittest.TestCase):
 
     def test_new_game_clears_review_state(self) -> None:
         ov = self.ov
-        ov._feedback_items = [{"lesson": "本局", "rule": "x"}]
         ov._last_review = {"lessons": ["本局"]}
         ov._review_deadline = time.time() + 30
         fresh = GameState(self.db)               # 换对象 = 新局
         snap = _snap(phase="idle")
         with mock.patch.object(ov.advisor, "snapshot", return_value=snap):
             ov._update(fresh)
-        self.assertEqual(ov._feedback_items, [])
         self.assertIsNone(ov._last_review)
         self.assertIsNone(ov._review_deadline)
 

@@ -42,8 +42,15 @@ class _Base:
         self._alive = True
         self._attrs: dict = {}
         self._req = (260, 200)      # 请求尺寸：_apply_geometry 会读它
+        self._clipboard = ""        # clipboard_clear/append：复制按钮的落地处
         if isinstance(master, _Base):
             master._children.append(self)
+
+    def clipboard_clear(self) -> None:
+        self._clipboard = ""
+
+    def clipboard_append(self, data: object) -> None:
+        self._clipboard += str(data)
 
     def pack(self, **kw: object) -> None:
         self._packed = True
@@ -54,6 +61,12 @@ class _Base:
 
     grid = pack
     place = pack
+
+    def grid_columnconfigure(self, *args: object, **kw: object) -> None:
+        return None
+
+    def grid_rowconfigure(self, *args: object, **kw: object) -> None:
+        return None
 
     def configure(self, **kw: object) -> None:
         self._opts.update(kw)
@@ -342,7 +355,6 @@ def prepare() -> bool:
 
     ui.STATE_PATH = _tmp_dir() / "window.json"
     ui.LAST_REVIEW_JSON = _tmp_dir() / "no_review.json"
-    ui.ADVICE_FEEDBACK_JSONL = _tmp_dir() / "advice_feedback.jsonl"
     logwatch.INSTALL_CACHE = _tmp_dir() / "install_dir.txt"
     return stub
 

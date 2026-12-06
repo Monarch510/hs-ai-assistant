@@ -6,7 +6,6 @@
 
 外部依赖（别断）：
   · hsai/__main__.py      from .cli import main
-  · tests/test_learn_report.py  cli._print_calibrate_report
 """
 
 from __future__ import annotations
@@ -19,15 +18,12 @@ from .cli_cards import cmd_cards  # noqa: E402
 from .cli_deck import cmd_deck  # noqa: E402
 from .cli_learn import cmd_learn  # noqa: E402
 from .cli_live import cmd_log, cmd_replay  # noqa: E402
-from .cli_meta import (  # noqa: E402
-    _print_calibrate_report,
-    cmd_meta,
-)
+from .cli_meta import cmd_meta  # noqa: E402
 from .cli_mulligan import cmd_mulligan  # noqa: E402
 from .cli_review import cmd_review  # noqa: E402
 from .cli_setup_log import cmd_setup_log  # noqa: E402
 from .cli_sim import cmd_sim  # noqa: E402
-from .cli_stats import cmd_stats, cmd_tunings  # noqa: E402
+from .cli_stats import cmd_tunings  # noqa: E402
 from .cli_tags import cmd_tags  # noqa: E402
 from .cli_ui import cmd_ui  # noqa: E402
 
@@ -45,12 +41,16 @@ def main(argv: list[str] | None = None) -> int:
     c.set_defaults(func=cmd_cards)
 
     m = sub.add_parser("meta", help="卡组原型库")
-    m.add_argument("action", choices=["list", "build", "rebuild", "import", "calibrate"],
-                   help="list 看全部 / rebuild 重建学出来的 / import 导入外部卡组表 / calibrate 修正先验")
+    m.add_argument("action", choices=["list", "import", "sync-box"],
+                   help="list 看全部 / import 导入外部卡组表 / sync-box 从炉石盒子同步")
     m.add_argument("--file", default="")
-    m.add_argument("--min-games", type=int, default=3)
     m.add_argument("--dry-run", action="store_true", dest="dry_run",
-                   help="import / rebuild / calibrate 时只演练，不写盘")
+                   help="import 时只演练，不写盘")
+    m.add_argument("--days", type=int, default=7, help="sync-box：同步最近几天的卡组（默认 7）")
+    m.add_argument("--per-class", type=int, default=5, help="sync-box：每职业保留几个流派（默认 5）")
+    m.add_argument("--mode", default="标准", help="sync-box：游戏模式（默认 标准）")
+    m.add_argument("--min-decks", type=int, default=5, help="sync-box：流派最少套数（默认 5）")
+    m.add_argument("--keep", action="store_true", help="sync-box：只追加，不删旧库")
     m.set_defaults(func=cmd_meta)
 
     d = sub.add_parser("deck", help="卡组：导入对手卡组库 / 设置自己的卡组")
@@ -95,18 +95,11 @@ def main(argv: list[str] | None = None) -> int:
     ln.add_argument("--seed", type=int, default=0)
     ln.add_argument("--mulligan", action="store_true", help="只优化留牌权重")
     ln.add_argument("--force", action="store_true", help="验证没通过也写入权重")
-    ln.add_argument("--backfill", action="store_true",
-                    help="把历史对局的真值按当前原型库补一遍（一次性迁移）")
-    ln.add_argument("--dry-run", action="store_true", dest="dry_run",
-                    help="配合 --backfill：只统计，不写盘")
     ln.set_defaults(func=cmd_learn)
 
     rv = sub.add_parser("review", help="实战复盘：斩杀/空过法力检查")
     rv.add_argument("-n", type=int, default=3, help="看最近几局")
     rv.set_defaults(func=cmd_review)
-
-    st = sub.add_parser("stats", help="对局统计")
-    st.set_defaults(func=cmd_stats)
 
     tn = sub.add_parser("tunings", help="AI 复盘攒下的参数建议（只读，--apply 才写权重）")
     tn.add_argument("--min-count", type=int, default=3,

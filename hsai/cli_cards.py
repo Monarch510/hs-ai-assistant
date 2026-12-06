@@ -25,7 +25,7 @@ def cmd_cards(args: argparse.Namespace) -> int:
 
 def _show_pending() -> int:
     """列出认不出的牌。空白 = 引擎认得现在的卡，什么都不用做。"""
-    rows = effects_pending.load_pending()
+    rows = effects_pending.load_pending(prune=True)
     if not rows:
         print("没有待补的卡牌效果。")
         return 0

@@ -1,4 +1,4 @@
-"""命令行：自对弈 + 权重优化 + 真值回填。"""
+"""命令行：自对弈 + 权重优化。"""
 
 from __future__ import annotations
 
@@ -13,24 +13,6 @@ from .meta import MetaDB
 def cmd_learn(args: argparse.Namespace) -> int:
     db = _db()
     meta = MetaDB.load(db)
-    if args.backfill:
-        # 一次性迁移：老行没有 truth，先验校准会把它们全跳过（而且不报错）
-        report = learn.backfill_truth(db, meta, dry_run=args.dry_run)
-        if not report["total"]:
-            print("没有对局记录，不用回填。")
-            return 2
-        verb = "将回填" if args.dry_run else "已回填"
-        print(f"{verb} {report['total']} 局：新补上真值 {report['filled']} 局，"
-              f"其中可信 {report['trusted']} 局")
-        if args.dry_run:
-            print("（--dry-run：没有写盘）")
-        elif not report["written"]:
-            print("写盘失败，原文件未改动。")
-            return 1
-        else:
-            print(f"备份：{learn.OBSERVATIONS_PATH}.bak")
-            print("接着跑 `python -m hsai meta calibrate` 让先验真正吃到这批数据。")
-        return 0
     if args.mulligan:
         w, report = learn.optimize_mulligan(db, meta, games=args.games, rounds=args.rounds, seed=args.seed,
                                             progress=print)

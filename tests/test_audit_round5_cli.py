@@ -13,6 +13,8 @@ from unittest import mock
 
 from hsai import cli as cli_mod
 from hsai import cli_deck, cli_live, cli_meta, cli_sim, cli_tags
+from hsai import decks as decks_mod
+from hsai import meta_box
 from hsai.meta import MetaDB, import_archetypes
 
 
@@ -30,28 +32,28 @@ class _FakeDB:
         return _Card(key)
 
 
-# ⑤ 备份目录不该跟着内存裁剪
+# ⑤ 备份目录不该跟着内存裁剪（盒子同步先把整库移走，再写新文件）
 class BackupPruneTest(unittest.TestCase):
     def test_backup_keeps_file_removed_from_meta(self) -> None:
         with tempfile.TemporaryDirectory(prefix="hsai-r5-backup-") as d:
-            meta_dir = Path(d) / "meta"
-            backup_dir = Path(d) / "meta_backup"
+            root = Path(d)
+            meta_dir = root / "meta"
             meta_dir.mkdir()
             (meta_dir / "deck_1.json").write_text("{}", encoding="utf-8")
             (meta_dir / "learned_a.json").write_text("{}", encoding="utf-8")
-            with mock.patch.object(cli_meta, "META_DIR", meta_dir), \
-                 mock.patch.object(cli_meta, "META_BACKUP_DIR", backup_dir):
-                cli_meta._backup_meta()
-                self.assertTrue((backup_dir / "deck_1.json").is_file())
-                self.assertTrue((backup_dir / "learned_a.json").is_file())
-                # MetaDB.save() 会删掉 data/meta/ 里不在内存中的文件
-                (meta_dir / "learned_a.json").unlink()
-                cli_meta._backup_meta()
-                self.assertTrue((backup_dir / "learned_a.json").is_file(),
-                                "第二次 rebuild 把 learned_a 的唯一备份删了")
+            from datetime import datetime
+            backup = meta_box.write_archetypes([], meta_dir, backup=True,
+                                               now=datetime(2026, 1, 1, 0, 0, 0))
+            self.assertIsNotNone(backup)
+            self.assertTrue((backup / "deck_1.json").is_file())
+            self.assertTrue((backup / "learned_a.json").is_file())
+            # MetaDB.save() 会删掉 data/meta/ 里不在内存中的文件
+            (meta_dir / "learned_a.json").unlink(missing_ok=True)
+            self.assertTrue((backup / "learned_a.json").is_file(),
+                            "清理 data/meta 不该动已备份的文件")
 
 
-# ⑮ import / calibrate 的 --dry-run 不该写盘
+# ⑮ import 的 --dry-run 不该写盘
 class DryRunTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="hsai-r5-dry-")
@@ -66,7 +68,6 @@ class DryRunTest(unittest.TestCase):
             mock.patch.object(cli_meta, "_db", return_value=object()),
             mock.patch.object(MetaDB, "load", return_value=self.fake_meta),
             mock.patch.object(cli_meta, "import_archetypes", return_value=self.fake_meta),
-            mock.patch.object(cli_meta.learn, "calibrate_priors", return_value={}),
         ):
             p.start()
             self.addCleanup(p.stop)
@@ -84,18 +85,15 @@ class DryRunTest(unittest.TestCase):
         self.assertEqual(self._run("import", False), 0)
         self.save.assert_called_once()
 
-    def test_calibrate_dry_run_does_not_save(self) -> None:
-        self.assertEqual(self._run("calibrate", True), 0)
+    def test_removed_actions_are_rejected(self) -> None:
+        self.assertEqual(self._run("calibrate", False), 2)
+        self.assertEqual(self._run("rebuild", False), 2)
         self.save.assert_not_called()
 
-    def test_calibrate_without_dry_run_saves_once(self) -> None:
-        self.assertEqual(self._run("calibrate", False), 0)
-        self.save.assert_called_once()
-
-    def test_dry_run_help_covers_all_actions(self) -> None:
+    def test_dry_run_help_describes_import(self) -> None:
         src = Path(cli_mod.__file__).read_text(encoding="utf-8")
         self.assertNotIn("rebuild 时只演练", src)
-        self.assertIn("import / rebuild / calibrate", src)
+        self.assertIn('choices=["list", "import", "sync-box"]', src)
 
 
 # ⑯ 合法 JSON 但结构错：中文提示 + 非 0，不裸 traceback
@@ -150,9 +148,10 @@ class DeckFileRobustnessTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.deck_path = self.root / "our_deck.json"
+        self.decks_dir = self.root / "decks"
         for p in (
-            mock.patch.object(cli_deck, "OUR_DECK_PATH", self.deck_path),
-            mock.patch.object(cli_deck, "DATA_DIR", self.root),
+            mock.patch.object(decks_mod, "DECKS_DIR", self.decks_dir),
+            mock.patch.object(decks_mod, "OUR_DECK_JSON", self.deck_path),
             mock.patch.object(cli_deck, "_db", return_value=_FakeDB()),
         ):
             p.start()
@@ -173,7 +172,8 @@ class DeckFileRobustnessTest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("已保存 1 张牌", out)
         self.assertEqual(
-            json.loads(self.deck_path.read_text(encoding="utf-8"))["cards"], ["火球术"])
+            json.loads(next(self.decks_dir.glob("*.json")).read_text(encoding="utf-8"))["cards"],
+            ["火球术"])
 
     def test_non_string_card_is_skipped(self) -> None:
         p = self.root / "mixed.json"
@@ -185,7 +185,8 @@ class DeckFileRobustnessTest(unittest.TestCase):
             self.fail(f"cards 里混非字符串不该崩：{type(exc).__name__}: {exc}")
         self.assertEqual(rc, 0, out)
         self.assertEqual(
-            json.loads(self.deck_path.read_text(encoding="utf-8"))["cards"], ["火球术"])
+            json.loads(next(self.decks_dir.glob("*.json")).read_text(encoding="utf-8"))["cards"],
+            ["火球术"])
 
 
 # ㉒ cmd_log 坏路径 / cmd_sim 非正局数

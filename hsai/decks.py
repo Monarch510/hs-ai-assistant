@@ -12,18 +12,25 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable
 
 from . import deckcode
 from .cards import CLASS_CN, CardDB
 from .logwatch import find_power_log
+from .paths import DECKS_DIR, OUR_DECK_JSON
 
 _NAME_RE = re.compile(r"^###\s*(?P<name>.+?)\s*$")
 _ID_RE = re.compile(r"^#\s*Deck ID:\s*(?P<id>\d+)\s*$")
 _CODE_RE = re.compile(r"^(?P<code>AA[0-9A-Za-z+/=_\-]{10,})$")
+# load_queued 的行带日志时间戳前缀，id 单独捞，别按第一个 ":" 切（会切到时间戳）
+_QUEUED_ID_RE = re.compile(r"#\s*Deck ID:\s*(?P<id>\d+)")
 
 
 @dataclass
@@ -33,6 +40,11 @@ class SavedDeck:
     code: str
     class_en: str
     cards: dict[str, int]  # cardId -> 张数
+    summary: str = ""
+    plan: dict = field(default_factory=dict)
+    tags: list[str] = field(default_factory=list)
+    archetype: str = ""
+    source: str = "log"
 
     @property
     def class_cn(self) -> str:
@@ -44,7 +56,17 @@ class SavedDeck:
 
     def as_dict(self) -> dict:
         return {"id": self.deck_id, "name": self.name, "class": self.class_en,
-                "class_cn": self.class_cn, "size": self.size}
+                "class_cn": self.class_cn, "size": self.size,
+                "source": self.source}
+
+    def to_json(self) -> dict:
+        return {
+            "id": self.deck_id, "name": self.name, "class": self.class_en,
+            "code": self.code, "cards": [cid for cid, n in self.cards.items() for _ in range(n)],
+            "summary": self.summary,
+            "plan": self.plan, "tags": self.tags, "archetype": self.archetype,
+            "source": self.source,
+        }
 
 
 def find_decks_log() -> Path | None:
@@ -153,6 +175,231 @@ def best_match(decks: Iterable[SavedDeck], seen: Iterable[str], our_class: str =
     return best
 
 
+# 卡组按名字认：同一个名字只留一份文件，手写的 plan 不跟着卡表漂移
+def _expand_cards(raw: object) -> dict[str, int]:
+    if isinstance(raw, dict):
+        return {str(k): int(v) for k, v in raw.items() if isinstance(v, int) and v > 0}
+    if isinstance(raw, list):
+        return dict(Counter(str(c) for c in raw if isinstance(c, str)))
+    return {}
+
+
+def _normalize_class(value: object) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if text in CLASS_CN:
+        return text
+    for en, cn in CLASS_CN.items():
+        if text == cn:
+            return en
+    return text.upper()
+
+
+def _deck_from_payload(data: dict, fallback_id: str = "", fallback_name: str = "") -> SavedDeck:
+    name = str(data.get("name") or fallback_name).strip()
+    source = str(data.get("source") or "")
+    if not source:
+        source = "mine" if fallback_id.startswith("mine_") else "log"
+    return SavedDeck(
+        deck_id=str(data.get("id") or fallback_id),
+        name=name,
+        code=str(data.get("code") or ""),
+        class_en=_normalize_class(data.get("class")),
+        cards=_expand_cards(data.get("cards")),
+        summary=str(data.get("summary") or ""),
+        plan=data.get("plan") if isinstance(data.get("plan"), dict) else {},
+        tags=[str(t) for t in data.get("tags", [])] if isinstance(data.get("tags"), list) else [],
+        archetype=str(data.get("archetype") or ""),
+        source=source,
+    )
+
+
+def _all_files(decks_dir: Path) -> list[Path]:
+    try:
+        return sorted(decks_dir.glob("*.json"))
+    except OSError:
+        return []
+
+
+def load_dir(decks_dir: Path | None = None) -> list[SavedDeck]:
+    """读目录里所有卡组文件；坏文件跳过，别让一张坏牌挡住整个库。"""
+    root = Path(decks_dir) if decks_dir is not None else DECKS_DIR
+    out: list[SavedDeck] = []
+    for path in _all_files(root):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or not data.get("cards"):
+            continue
+        deck = _deck_from_payload(data, path.stem, path.stem)
+        if not deck.cards:
+            continue
+        deck.deck_id = deck.deck_id or path.stem
+        deck.name = deck.name or path.stem
+        if not deck.source:
+            deck.source = "mine" if path.name.startswith("mine_") else "log"
+        out.append(deck)
+    return out
+
+
+def load_all(cards: CardDB | None = None, decks_dir: Path | None = None) -> list[SavedDeck]:
+    """目录 + 还没迁移的老单文件。同一名字/同一牌表只留一份，手写的优先。"""
+    decks = load_dir(decks_dir)
+    legacy = Path(OUR_DECK_JSON)
+    if legacy.exists():
+        try:
+            data = json.loads(legacy.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if isinstance(data, dict) and data.get("cards"):
+            old = _deck_from_payload(data, "mine_legacy", "")
+            old.source = "mine"
+            old.name = old.name or "我的卡组"
+            decks.append(old)
+    # 同名只留一份；没名字或不同名但同职业同牌表也算一套，手写的优先
+    by_name: dict[str, SavedDeck] = {}
+    for d in decks:
+        key = d.name.strip() or "id:" + d.deck_id
+        prev = by_name.get(key)
+        if prev is None or (d.source == "mine" and prev.source != "mine"):
+            by_name[key] = d
+    # 同名已经归并过；同职业同牌表但名字不同再按内容去掉（比如改了名的同一套）
+    by_cards: dict[tuple[str, tuple], list[SavedDeck]] = {}
+    for d in by_name.values():
+        key = (d.class_en, tuple(sorted(d.cards.items())))
+        by_cards.setdefault(key, []).append(d)
+    out = []
+    for group in by_cards.values():
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        # 先按名字排一次，让「优先 mine」在多条时也有稳定结果
+        group.sort(key=lambda d: (d.source != "mine", d.name))
+        out.append(group[0])
+    return out
+
+
+def write_deck(deck: SavedDeck, decks_dir: Path | None = None) -> Path:
+    """原子写一套牌；同名文件原地更新（保留 id / 文件名 / 手写字段）。"""
+    root = Path(decks_dir) if decks_dir is not None else DECKS_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    existing = load_dir(root)
+    for old in existing:
+        if old.name.strip() == deck.name.strip():
+            # 文件名/id 不许变：外面记的是旧名字，变了就找不到
+            deck = replace(
+                deck, deck_id=old.deck_id, source=old.source,
+                summary=deck.summary or old.summary,
+                plan=deck.plan or old.plan,
+                tags=deck.tags or old.tags,
+                archetype=deck.archetype or old.archetype,
+            )
+            path = root / f"{old.deck_id}.json"
+            break
+    else:
+        prefix = "mine_" if deck.source == "mine" else "log_"
+        ident = deck.deck_id or prefix + hashlib.md5(deck.name.encode("utf-8")).hexdigest()[:8]
+        if not ident.startswith(("mine_", "log_")):
+            ident = prefix + ident
+        deck = replace(deck, deck_id=ident)
+        path = root / (ident if ident.endswith(".json") else ident + ".json")
+    payload = deck.to_json()
+    text = json.dumps(payload, ensure_ascii=False, indent=1)
+    if path.exists():
+        try:
+            if path.read_text(encoding="utf-8") == text:
+                return path
+        except OSError:
+            pass
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return path
+
+
+def mine_deck(cards_db: CardDB | None, *, name: str, class_en: str,
+              counts: dict[str, int], code: str = "", tags: list[str] | None = None) -> Path:
+    """手录卡组：同名重复登记只换牌表，不动手写字段。"""
+    ident = "mine_" + hashlib.md5(name.encode("utf-8")).hexdigest()[:8]
+    root = DECKS_DIR
+    summary = plan = old_tags = archetype = None
+    for old in load_dir(root):
+        if old.name.strip() == name.strip():
+            summary, plan = old.summary, old.plan
+            old_tags, archetype = old.tags, old.archetype
+            break
+    deck = SavedDeck(
+        deck_id=ident, name=name, code=code, class_en=_normalize_class(class_en),
+        cards=dict(counts), summary=summary or "", plan=plan or {},
+        tags=list(tags) if tags is not None else (old_tags or []),
+        archetype=archetype or "", source="mine",
+    )
+    return write_deck(deck)
+
+
+def sync(cards: CardDB | None, decks_dir: Path | None = None) -> int:
+    """把 Decks.log 里的卡组落成文件；名字相同就替换，牌表没变就不写。"""
+    root = Path(decks_dir) if decks_dir is not None else DECKS_DIR
+    migrate_legacy(root)
+    before = {d.name.strip(): d for d in load_dir(root)}
+    written = 0
+    for d in load(cards):
+        old = before.get(d.name.strip())
+        if old is not None and dict(old.cards) == dict(d.cards) and _normalize_class(
+                old.class_en) == _normalize_class(d.class_en):
+            continue
+        try:
+            write_deck(d, root)
+            written += 1
+        except OSError:
+            continue
+    return written
+
+
+def migrate_legacy(decks_dir: Path | None = None) -> Path | None:
+    """老 our_deck.json 只迁一次；改名留档，不删用户数据。"""
+    old = Path(OUR_DECK_JSON)
+    if not old.exists():
+        return None
+    try:
+        data = json.loads(old.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.get("cards"):
+        return None
+    deck = _deck_from_payload(data, "mine_legacy", "")
+    deck.source = "mine"
+    deck.name = deck.name or "我的卡组"
+    path = write_deck(deck, decks_dir)
+    backup = old.with_suffix(old.suffix + ".migrated")
+    try:
+        os.replace(old, backup)
+    except OSError:
+        pass
+    return path
+
+
+def find_deck(selector: str, decks: Iterable[SavedDeck], decks_dir: Path | None = None):
+    """deck show 用：id / 文件名 / 名字都能指到一套牌。"""
+    key = str(selector or "").strip()
+    if not key:
+        return None
+    pool = list(decks)
+    for d in pool:
+        if key == d.deck_id or key == d.name:
+            return d
+    for d in pool:
+        if key in (d.deck_id, Path(d.deck_id).stem, d.name):
+            return d
+    return None
+
+
 def load_queued(cards) -> list[SavedDeck]:
     """从 Decks.log 里读「点开始对战」时记录的那套牌。
 
@@ -184,7 +431,8 @@ def load_queued(cards) -> list[SavedDeck]:
             if "### " in text:
                 name = text.split("### ", 1)[1].strip()
             elif "# Deck ID" in text:
-                deck_id = text.split(":", 1)[-1].strip()
+                m = _QUEUED_ID_RE.search(text)
+                deck_id = m.group("id") if m else None
             elif "Deck ID" not in text and text.strip():
                 tail = text.split("-", 1)[-1].strip() if " - " in text else text.strip()
                 token = tail.split()[-1] if tail.split() else ""

@@ -17,7 +17,7 @@ from typing import Any, Iterable
 
 from . import powerlog as pl
 from .model import parse_effect
-from .cards import CardDB, windfury_attacks, cannot_attack_hero
+from .cards import CardDB, windfury_attacks, cannot_attack_hero, _norm_cost
 # 类型 / 纯工具层移到 state_types；门面显式 re-export 维持原有 import 面。
 # _EFFECT_CACHE 与子模块里的是同一个可变字典对象，门面可写；代码里没有任何
 # 地方对它重新赋值（只有 .get / [] 写），所以两处始终指向同一份缓存。
@@ -128,6 +128,18 @@ class GameState:
         self._choice_player_name: str | None = None
         # 每回合我方真正做了什么（局后对照建议用）
         self.turn_actions: dict[int, list[str]] = {}
+        # 本局我方打出的符文（戈霍恩偷血按鲜血符文计数加成）
+        self.runes_played: dict[str, int] = {"blood": 0, "frost": 0, "unholy": 0}
+        self.last_rune: dict[str, int] = {}
+        # 起手留牌与发现选中：局末复盘对照「引擎会怎么留/选」的唯一依据
+        self.mulligan: dict[str, Any] = {}
+        self._mulligans: dict[int, dict[str, Any]] = {}
+        self.choice_picks: list[dict[str, Any]] = []
+        self._mulligan_pending = False
+        self._mulligan_collecting = False
+        # 英雄技能打过的目标：{回合: [{card_id, damage, target_name, target_hp}]}
+        self.turn_hero_targets: dict[int, list[dict[str, Any]]] = {}
+        self._hero_fed: set[tuple] = set()
         self._hero_entities: dict[int, int] = {}
         self._name_player: dict[str, int] = {}
         self._create_ts: str = ""
@@ -184,6 +196,7 @@ class GameState:
             self._on_choices(ev)
         elif kind == "chosen":
             if self.choice is not None:
+                self._record_choice_pick(ev)
                 self.choice = None
         elif kind == "entity_update":
             for ref in ev.data.get("refs") or []:
@@ -499,6 +512,7 @@ class GameState:
                     self.mulligan_done = True
                     self.phase = "playing"
                     self._note("留牌结束")
+                    self._finalize_mulligan()   # SendChoices 之后才可靠，PLAY 时再兜一次
             elif text in ("INPUT", "DEALING", "WAITING") and not self.mulligan_done:
                 self.phase = "mulligan"
         elif tag == "FIRST_PLAYER" and isinstance(val, int) and name:
@@ -760,6 +774,13 @@ class GameState:
                         if e.card_id:
                             self.our_played.append(e.card_id)
                             self.turn_actions.setdefault(self.turn, []).append(f"打出 {name}")
+                            card = self.cards.get(e.card_id) if self.cards else None
+                            runes = (card.rune_cost or {}) if card else {}
+                            counts = {k: _norm_cost(runes.get(k)) for k in ("blood", "frost", "unholy")}
+                            if any(counts.values()):
+                                for k, n in counts.items():
+                                    self.runes_played[k] += n
+                                self.last_rune = dict(runes)
         elif new == ZONE_GRAVE:
             if e.controller == self.opp_id:
                 self._track_visibility(e)
@@ -775,6 +796,41 @@ class GameState:
             name = card.name if card else ""
             if name in self.CTHUN_SKILLS:
                 self.cthun_used.add(name)
+        if self._mulligan_pending and self._mulligans:
+            # SendChoices 每个保留实体一行；按 player 归到对应那家的留牌结果，
+            # 别把对手的保留也塞进我方（更不能每行覆盖一次只剩最后一张）。
+            for r in ev.data.get("refs") or []:
+                pid = r.get("controller")
+                entry = self._mulligans.get(pid) if pid in self._mulligans else self.mulligan
+                if not entry or not r.get("card_id"):
+                    continue
+                if all(k.get("eid") != r.get("id") for k in entry.get("kept") or []):
+                    entry.setdefault("kept", []).append({
+                        "id": r.get("card_id"),
+                        "name": self._name(r.get("card_id")) or r.get("card_id"),
+                        "eid": r.get("id"),
+                    })
+
+    def _record_choice_pick(self, ev: pl.Event) -> None:
+        """记下发现/抉择最终选中了哪个，局末和当时的选项一起摆出来。"""
+        options = self.choice.get("options") or []
+        picked = []
+        for ref in ev.data.get("refs") or []:
+            for opt in options:
+                if opt.get("eid") == ref.get("id") or (
+                        ref.get("card_id") and opt.get("id") == ref.get("card_id")):
+                    if opt not in picked:
+                        picked.append(opt)
+                    break
+        if not picked:
+            return
+        src = self._choice_source or {}
+        self.choice_picks.append({
+            "turn": self.turn,
+            "source": self._name(src.get("card_id")) or "",
+            "options": [dict(o) for o in options],
+            "picked": [dict(o) for o in picked],
+        })
 
     def _on_choices(self, ev: pl.Event) -> None:
         """发现/抉择/弃牌：记录待选选项。MULLIGAN 由留牌模块单独处理。"""
@@ -807,8 +863,23 @@ class GameState:
 
         ctype = d.get("choice_type")
         if ctype == "MULLIGAN":
+            # 头行只有 ChoiceType，起手牌实体在后面的 Entities[] 行里逐条补进来
+            pid = d.get("entity")
+            self._mulligans[pid] = {"hand": [], "kept": []}
+            self.mulligan = self._mulligans[pid]
+            self._mulligan_pending = True
+            self._mulligan_collecting = True
+            return
+        if self._mulligan_collecting and not ctype:
+            hand = self.mulligan.setdefault("hand", [])
+            for r in refs:
+                eid = r.get("id")
+                if eid is not None and all(h.get("eid") != eid for h in hand):
+                    hand.append({"eid": eid})
             return
         if ctype:
+            self._mulligan_pending = False
+            self._mulligan_collecting = False
             self.choice = {"type": ctype, "min": d.get("min") or 1,
                            "max": d.get("max") or 1, "options": []}
         if self.choice is None:
@@ -866,8 +937,72 @@ class GameState:
         if d.get("type") == "PLAY" and not self.mulligan_done:
             self.mulligan_done = True
             self.phase = "playing"
+        if d.get("type") == "PLAY":
+            self._finalize_mulligan()
         if e is not None and d.get("type") == "PLAY":
             self._track_visibility(e)
+        if d.get("type") == "POWER" and ctrl == self.our_id:
+            self._record_hero_power(d)
+
+    def _finalize_mulligan(self) -> None:
+        """选出我方那家、把起手 eid 解析成牌；SendChoices 没给保留时按手牌区兜底。"""
+        if not self._mulligans:
+            return
+        chosen = self._mulligans.get(self.our_id)
+        if chosen is None or not chosen.get("kept"):
+            # our_id 还没认出来/认错：用「保留的牌里有没有我方手牌」认领
+            for entry in self._mulligans.values():
+                ids = {k.get("id") for k in entry.get("kept") or []}
+                if ids & set(self.our_hand_ids) or (ids and not (chosen or {}).get("kept")):
+                    chosen = entry
+                    break
+        if chosen is None:
+            chosen = next(iter(self._mulligans.values()))
+        hand = []
+        for h in chosen.get("hand") or []:
+            e = self.entities.get(h.get("eid"))
+            cid = h.get("id") or (e.card_id if e is not None else None)
+            if cid:
+                hand.append({"id": cid, "name": self._name(cid) or cid,
+                             "eid": h.get("eid")})
+            else:
+                # 起手被换掉的暗牌当时没有 cardId；先占位，收局时再补名字
+                hand.append({"id": None, "name": None, "eid": h.get("eid")})
+        chosen["hand"] = hand
+        if not chosen.get("kept"):
+            chosen["kept"] = [dict(h) for h in hand
+                              if h.get("eid") is not None
+                              and self.entities.get(h["eid"]) is not None
+                              and self.entities[h["eid"]].zone == ZONE_HAND]
+        self.mulligan = chosen
+
+    def _record_hero_power(self, d: dict[str, Any]) -> None:
+        """英雄技能也记进本回合动作：复盘要能看出「1 点伤害点 2/5」。"""
+        src = d.get("ref") or {}
+        cid = src.get("card_id")
+        card = self.cards.get(cid) if (self.cards and cid) else None
+        if card is None or card.type != "HERO_POWER":
+            return          # 战吼/法术的 POWER 块不是英雄技能
+        key = (self.turn, cid, (d.get("target_ref") or {}).get("id"))
+        if key in self._hero_fed:
+            return          # 同一次技能 GameState / PowerTaskList 各打一遍
+        self._hero_fed.add(key)
+        tref = d.get("target_ref") or {}
+        tgt = self.entities.get(tref.get("id")) if tref.get("id") else None
+        tname = self._name(tref.get("card_id")) if tref.get("card_id") else ""
+        if tname:
+            self.turn_actions.setdefault(self.turn, []).append(f"英雄技能 {tname}")
+        if tgt is None:
+            return
+        tgt_card = self.cards.get(tgt.card_id) if (self.cards and tgt.card_id) else None
+        self.turn_hero_targets.setdefault(self.turn, []).append({
+            "card_id": cid or "",
+            "damage": int(parse_effect(card).damage),
+            "target_name": tname or self._name(tgt.card_id) or "",
+            "target_hp": int(tgt.health or 0),
+            # 打脸不是浪费：复盘规则只该抓「点高血随从」
+            "target_is_hero": bool(tgt_card is not None and tgt_card.type == "HERO"),
+        })
 
     def _track_visibility(self, e: Entity) -> None:
         if not e.card_id:

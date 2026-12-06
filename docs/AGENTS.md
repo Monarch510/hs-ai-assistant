@@ -13,10 +13,11 @@
 炉石传说的本地副驾：读客户端写的 `Power.log`，用一个无边框置顶的 Tkinter 悬浮窗
 告诉玩家「对面可能是什么卡组、这回合怎么打、上一局错在哪」。
 
-**引擎做决策，AI 只在局末复盘**。未建模的牌**只记录**（写 `data/hsai.log`），
+**引擎做决策**。未建模的牌**只记录**（写 `data/hsai.log`），
 不自动调 AI 补规则、不在运行时改 `data/effects.json` —— 解析规则一改就查不到是哪局
 哪条改的，而且会静默影响斩杀估算。要补规则由人看过复盘后手动加。
-一局大约 1 次 AI 调用（局末），逐回合的 AI 建议默认关闭。
+局末复盘材料由「去 DSH 处理」按钮复制进剪贴板，交给 DSH 里的 AI 总结；本地不再调 AI 复盘。
+逐回合的 AI 建议默认关闭。
 
 ## 跑起来
 
@@ -27,7 +28,8 @@ python -m unittest discover -s tests
 python -m hsai replay <日志>    # 离线解析，输出快照 JSON
 ```
 
-测试全绿是**改完的验收条件**（根 AGENTS.md 死规则 3：测试验收）。
+默认只跑**改动相关**的测试模块；`python -m unittest discover -s tests` 全量很慢，
+**跑全量前先问用户**。相关测试全绿仍是改完的验收条件（根 AGENTS.md 死规则 3，以本条为准）。
 
 ## 代码地图
 
@@ -38,7 +40,7 @@ hsai/model.py      局面模型 + 卡牌效果解释（parse_effect / apply_effe
 hsai/policy.py     动作枚举、评分、斩杀检测、抢血-解场判断、发现/抉择
 hsai/advisor.py    组装快照（窗口唯一数据源）
 hsai/ui.py         悬浮窗（tkinter）
-hsai/ai.py         AI 客户端（局末复盘 / 参数建议）
+hsai/ai.py         AI 客户端（逐回合建议；整局复盘已移到 DSH 侧）
 hsai/effects_ai.py AI 规则的验证器（五道闸门：目标命中；已有结果不许变（防误伤）；命中/新覆盖设上限（防正则太宽）；费用不写 mana（防白送法力）；字段须是 Effect 真有的（防静默挂上没人结算的字段））
 
 # 上面 7 个原文件现在是「门面」：函数按职责拆进同名前缀的子模块，
@@ -47,6 +49,7 @@ hsai/effects_ai.py AI 规则的验证器（五道闸门：目标命中；已有�
 hsai/model_effects.py   Effect / parse_effect / warden_buff / 英雄技能
 hsai/model_units.py     Unit / SideState / Board（含 apply_effect / 亡语）
 hsai/model_eval.py      evaluate / resource_score / DEFAULT_WEIGHTS
+hsai/card_score.py      阶段一单卡评分（四基准向量+贡献清单）/ 阶段二局势综合分
 hsai/policy_consts.py   常量（EPS / PRIORITY_BONUS / CTHUN_* …）
 hsai/policy_threat.py   被动技能与威胁估算（最底层）
 hsai/policy_actions.py  legal_actions / apply_action / best_action / 克苏恩技能
@@ -66,20 +69,19 @@ hsai/ui_widgets.py      区块 / 分隔线 / 折叠 / 几何（Mixin）
 hsai/ui_render.py       主渲染与分区渲染（Mixin）
 hsai/cli_boot.py        _db / 控制台编码 / pythonw 流兜底
 hsai/cli_*.py           各命令族（cards / meta / deck / live / ui / sim / learn /
-                        setup_log / review / stats / mulligan / tags）
+                        setup_log / review / tunings / mulligan / tags）
 hsai/learn_weights.py   权重读写
-hsai/learn_calibrate.py 先验校准 / 真值回填
 hsai/learn_optimize.py  自对弈优化
-hsai/learn_absorb.py    增量学习 / 重建 / 统计
 hsai/meta_types.py      Archetype 与序列化
 hsai/meta_naming.py     关键牌挑选 / 命名 / 相似度
-hsai/meta_cluster.py    聚类 / 导入
+hsai/meta_cluster.py    外部卡组表导入
+hsai/meta_box.py        炉石盒子 7 天数据同步 / 原型聚合（「其他」先验降权）
 hsai/infer_types.py     Candidate / Prediction / RetroTruth
 
 # 拆模块时有三条不能破（破了不报错，只是行为悄悄不对）：
 # 1. 可写模块全局必须留在门面：model._EFFECT_TABLE / effect_table() / _DB /
 #    set_card_db()、state._EFFECT_CACHE、advisor._PASSIVE_RULE，以及 ui 上的
-#    STATE_PATH / LAST_REVIEW_JSON / ADVICE_FEEDBACK_JSONL（tests/_ui_support.py 赋值）
+#    STATE_PATH / LAST_REVIEW_JSON（tests/_ui_support.py 赋值）
 #    与 ADVICE_LOG_JSONL（测试 mock.patch 改道）。
 #    子模块读它们要在函数内部 `from . import <门面>` 回查，不能 import 时拷值。
 # 2. 测试有源码切片/文本断言：test_advisor_board.py 用 src.index("def board_from_state")
@@ -92,31 +94,23 @@ hsai/infer_types.py     Candidate / Prediction / RetroTruth
 hsai/tag_rules.py  12 类卡牌功能标签规则
 hsai/tags.py       标签构建 / 查询 / 报告
 hsai/paths.py      data/ 下所有路径的唯一出处
+hsai/decks.py      自己的卡组：一卡组一文件（mine_/log_）+ Decks.log 同步；Advisor 按当前对局匹配
 hsai/logutil.py    诊断日志写入（data/hsai.log，超 1 MB 自动截断）
 ```
 
-## AI 复盘产出的两类东西
+## 局末复盘（已移到 DSH 侧）
 
-局末 `ai.review()` 返回 `(lessons, tunings)`，两者分开走：
+本地不再调 AI 做整局复盘（`ai.review()`、`memory.add_lessons`、`memory.query_lessons`
+保留但没有生产调用方，见 [adr/0003-remove-local-ai-review.md](adr/0003-remove-local-ai-review.md)）。
+局末点「去 DSH 处理」，剪贴板里是一份复盘工作单：任务与验收 + 本局事实（留牌 /
+发现 / 逐回合指针）+ 待补牌（内联卡面），交给 DSH 里的 AI 按顺序处理。
 
-- **lessons**（自然语言教训）→ `data/lessons.jsonl`，只回流给下一次 AI 的 prompt，
-  **不影响引擎决策**。
-- **tunings**（参数增量）→ `data/advice_tuning.jsonl`，由 `python -m hsai tunings`
-  汇总给人看。默认**只读**；只有人显式加 `--apply` 才写权重。
-
-tunings 的 `param` 只能是 `ai._TUNABLE`（= `DEFAULT_WEIGHTS` 的键 + `TAG_ORDER`
-去掉「未知」）：模型编一个不存在的参数名或给 5.0 这种量级，会在
-`ai._tuning_row()` 被丢掉 / 夹到 ±0.3。加新旋钮时三处一起改。
+- `data/lessons.jsonl` 不再写入。
+- `data/advice_tuning.jsonl` 也不再由本地 AI 写入；`python -m hsai tunings` 仍可读历史数据。
 
 为什么不自动学：AI 每局只看一局，样本是 1；拿它直接改全局权重等于用单局噪声
-训练（`review.py` 开头就是这么写的）。即便走 `--apply` 也要过三道闸：
-`summarize_tunings(min_count=3)` 要求同一参数至少被 3 局独立提出、方向一致性
-≥0.75（摇摆的不采纳）、单步只挪 ±0.15（不会一次跳变），且**从当前权重出发**
-不冲掉自对弈结果、只改目标键、先备份 `*.json.bak`。
-**真要大幅改权重，走 `hsai learn` 的自对弈，不靠 AI 一句话。**
-
-坑：`advice_tuning.jsonl` 有写入方（`memory.add_tunings`）也必须有读取方
-（`cmd_tunings`），别只写不读。
+训练（`review.py` 开头就是这么写的）。真要大幅改权重，走 `hsai learn` 的自对弈，
+不靠 AI 一句话。
 
 ## 硬规则
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import itertools
+import random
 from dataclasses import dataclass, field
 
 from .cards import Card
@@ -88,6 +89,29 @@ class Unit:
     def clone(self) -> "Unit":
         return copy.copy(self)
 
+
+def summon_random_minion(cost: int, cards_ref, rng=None) -> "Unit | None":
+    """从真实卡池按费用随机召唤随从；池子空时返回 None 让调用方回落占位。"""
+    if cards_ref is None or not hasattr(cards_ref, "by_id"):
+        return None
+    if hasattr(cards_ref, "standard_pool_by_cost"):
+        pool = cards_ref.standard_pool_by_cost(cost)
+    else:
+        # 外来的简化卡库没有标准赛制方法时退回全库过滤
+        pool = [c for c in cards_ref.by_id.values()
+                if c.type == "MINION" and c.collectible and c.cost == cost
+                and c.atk is not None and c.health is not None]
+    if not pool:
+        return None
+    c = (rng or random).choice(pool)
+    return Unit(
+        card_id=c.id, name=c.name, atk=c.atk, hp=c.health,
+        taunt=c.has("TAUNT"), divine=c.has("DIVINE_SHIELD"),
+        charge=c.has("CHARGE"), rush=c.has("RUSH"), reborn=c.has("REBORN"),
+        windfury=c.has("WINDFURY"), lifesteal=c.has("LIFESTEAL"),
+        poisonous=c.has("POISONOUS"), attacks_left=0)
+
+
 @dataclass
 class SideState:
     hero_hp: int = 30
@@ -110,6 +134,9 @@ class SideState:
     passive_rule: dict = field(default_factory=dict)   # 被动技能的计数规则
     cthun_uses_left: int = 0         # 这回合帝国之眼还能用几次技能
     cthun_used: set = field(default_factory=set)       # 这个克苏恩已经用过的技能
+    blood_runes: int = 0             # 本局已打出的鲜血符文数（戈霍恩偷血加成）
+    last_rune: dict = field(default_factory=dict)  # 上一张带符文牌的符文向量（腐臭吞噬者变形用）
+    has_legendary_quest: bool = False  # 任务牌按「传说牌」计入减费条件
 
     def clone(self) -> "SideState":
         # 用 copy.copy 而不是逐字段重建：以前是手写字段列表，后来加的
@@ -289,6 +316,25 @@ class Board:
                     self.note(f"夺取了 {u.name} 的控制权")
                     break
 
+        if eff.steal_hp_base:
+            total = eff.steal_hp_base + eff.steal_hp_per_blood * caster.blood_runes
+            # 生命值最低的敌人：场上随从和英雄一起比，随从按当前 hp
+            targets = [(u.hp, u) for u in foe_side.board if u.alive]
+            targets.append((foe_side.hero_hp, None))
+            _, lowest = min(targets, key=lambda item: item[0])
+            if lowest is None:
+                self.damage_hero(foe_side, total)
+            else:
+                self.damage_unit(foe_side, lowest, total)
+            my_side.hero_hp = min(30, my_side.hero_hp + total)
+            self.note(f"从生命值最低的敌人处偷取 {total} 点生命值")
+
+        if eff.destroy_n:
+            # 消灭敌方最低血的几个随从
+            pool = sorted((u for u in foe_side.board if u.alive), key=lambda u: u.hp)
+            for u in pool[:eff.destroy_n]:
+                self.destroy_unit(foe_side, u)
+
         if eff.destroy:
             sides = (foe_side,) if eff.scope == "enemy_minions" else (my_side, foe_side)
             if eff.scope in ("all_minions", "enemy_minions"):
@@ -379,6 +425,38 @@ class Board:
 
         for _ in range(eff.draw):
             self.draw(caster)
+
+        if eff.draw_n:
+            for _ in range(eff.draw_n):
+                drawn = self.draw(caster)
+                if drawn is not None and eff.draw_discount:
+                    # 抽到的牌减费：按对象身份定位手牌里的那张
+                    for k, card in enumerate(caster.hand):
+                        if card is drawn:
+                            caster.hand[k] = dataclasses.replace(
+                                card, cost=max(0, (card.cost or 0) - eff.draw_discount))
+                            break
+
+        if eff.summon_costs:
+            # 一牌多费用：按表里的费用顺序各召唤一个真实随从
+            for cost in eff.summon_costs:
+                if len([u for u in my_side.board if u.alive]) >= 7:
+                    break
+                unit = summon_random_minion(cost, self.cards)
+                my_side.board.append(unit or Unit(
+                    card_id="", name="召唤物", atk=max(1, cost),
+                    hp=max(1, cost), attacks_left=0))
+
+        if eff.summon_n:
+            atk = max(1, eff.summon_cost)
+            hp = max(1, eff.summon_cost)
+            for _ in range(eff.summon_n):
+                if len([u for u in my_side.board if u.alive]) >= 7:
+                    break
+                # 真实卡池按费用抽；抽不到（该费无随从）才回落身材占位
+                unit = summon_random_minion(eff.summon_cost, self.cards)
+                my_side.board.append(unit or Unit(
+                    card_id="", name="召唤物", atk=atk, hp=hp, attacks_left=0))
 
     def draw(self, side: SideState) -> Card | None:
         if side.deck:

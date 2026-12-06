@@ -73,9 +73,8 @@ def content_id(card_class: str, cards: dict[str, int]) -> str:
     """由标志牌集合算出稳定 id（8 位十六进制）。
 
     为什么不用「同职业第几个」：那个编号会随原型库的增删整体平移 ——
-    删掉一个战士原型，`learned_warrior_2` 就变成 `learned_warrior_0`。
-    而 `observations.jsonl` 的 `truth.arch` 是按 id 记的，历史真值当场对不上，
-    先验校准会把那些局算成「这套牌从没出现过」。
+    删掉一个战士原型，`box_warrior_2` 就变成 `box_warrior_0`，
+    外部卡组表里按 id 记的引用当场对不上。
 
     用内容哈希后，只要这套牌还是这套牌，id 就不变。
     """

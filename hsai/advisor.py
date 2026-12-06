@@ -7,10 +7,8 @@
 from __future__ import annotations
 
 import dataclasses
-import json
 import os
 import re
-import uuid
 from collections import Counter
 from dataclasses import asdict
 from datetime import datetime
@@ -23,29 +21,25 @@ from . import effects_pending
 from . import model as model_mod
 from . import mulligan, policy, tag_rules
 from . import review as review_mod
-from .cards import DATA_DIR, CardDB, windfury_attacks, cannot_attack_hero
-from .infer import DeckPredictor, Prediction, RetroTruth
+from .cards import CardDB, windfury_attacks, cannot_attack_hero
+from .infer import DeckPredictor, Prediction
 from .meta import MetaDB
-from .model import Board, SideState, Unit
+from .model import Board, SideState, Unit, deck_weights
 from .paths import (
+    CARD_POWER_JSON,
     LAST_REVIEW_JSON,
     META_DIR,
     MULLIGAN_WEIGHTS_JSON,
-    OBSERVATIONS_JSONL,
-    OUR_DECK_JSON,
     POLICY_WEIGHTS_JSON,
     TAG_WEIGHTS_JSON,
 )
 from .state import GameState
 from .tag_weights import Situation, explain, tag_weights
 
-# 路径别名。被测试 mock.patch 的是 TAG_WEIGHTS_JSON / LAST_REVIEW_JSON / DATA_DIR /
-# META_DIR（在 __init__ 与 _finish_game 里读），所以它们必须物理留在这个模块。
-OBSERVATIONS_PATH = OBSERVATIONS_JSONL
+# 路径别名。被测试 mock.patch 的是 TAG_WEIGHTS_JSON / LAST_REVIEW_JSON / META_DIR
+# （在 __init__ 与 _finish_game 里读），所以它们必须物理留在这个模块。
 WEIGHTS_PATH = POLICY_WEIGHTS_JSON
 MULLIGAN_WEIGHTS_PATH = MULLIGAN_WEIGHTS_JSON
-OUR_DECK_PATH = OUR_DECK_JSON
-MAX_OBSERVATIONS = 5000
 
 from .advisor_board_helpers import (  # noqa: E402
     UNKNOWN,
@@ -183,6 +177,10 @@ def board_from_state(st: GameState) -> Board:
     if opp.weapon:
         them.weapon = Unit(card_id=opp.weapon.get("id", ""), name=opp.weapon.get("name", "武器"),
                            atk=max(0, opp.weapon.get("atk") or 0), hp=1, max_hp=1)
+    runes = getattr(st, "runes_played", {}) or {}
+    me.blood_runes = int(runes.get("blood", 0) or 0)
+    me.last_rune = dict(getattr(st, "last_rune", {}) or {})
+    me.has_legendary_quest = bool(ours.as_dict().get("quests"))
     board = Board([me, them], turn=max(1, st.turn), active=0 if st.effective_turn_owner() == st.our_id else 1,
                   cards=st.cards)
     return board
@@ -205,12 +203,32 @@ def _by_hand_order(hand: list[Any], rows: list[dict[str, Any]]) -> list[dict[str
             out.append(bucket.pop(0))
     return out
 
+
+def _turn_extras(st: GameState, advice: dict[str, Any]) -> dict[str, Any]:
+    """TurnRecord 里「本回合做了什么」那几项，建记录和刷新时共用。"""
+    turn = st.turn
+    return {
+        "actions": list(getattr(st, "turn_actions", {}).get(turn, [])),
+        "opp_actions": [str(f.get("name") or "") for f in getattr(st, "feed", [])
+                        # 对手出牌发生在自己的回合（我方回合号 -1），按回合号相等
+                        # 抓永远是空的；顺带收本回合内对手打出的（奥秘等）
+                        if f.get("who") == "opp" and f.get("turn") in (turn, turn - 1)],
+        "advice_detail": [str((ln or {}).get("title") or "")
+                          for ln in (advice.get("lines") or [])[:3]],
+        "discovers": [dict(c) for c in getattr(st, "choice_picks", []) if c.get("turn") == turn],
+        "hero_targets": list(getattr(st, "turn_hero_targets", {}).get(turn, [])),
+    }
+
+
 class Advisor:
     def __init__(self, cards: CardDB | None = None, *, meta_path: Path = META_DIR) -> None:
         self.cards = cards if cards is not None else cards_mod.load()
         self.meta = MetaDB.load(self.cards, meta_path)
         self.predictor = DeckPredictor(self.meta, self.cards)
         self.policy_weights = _load_json(WEIGHTS_PATH).get("weights", {})
+        # 卡组乘数在基础权重上叠；_reload_deck 每次重算，但基线不能跟着滚。
+        self._base_weights = dict(self.policy_weights)
+        self.deck_plan: dict = {}
         self.mulligan_weights = _load_json(MULLIGAN_WEIGHTS_PATH).get("weights", {})
         # 动态标签权重的覆盖配置：手写文件，坏形状（weight 不是 dict）跟坏 JSON 一样按没配处理
         tag_cfg = _load_json(TAG_WEIGHTS_JSON)
@@ -222,19 +240,24 @@ class Advisor:
             tag_cfg.get("mulligan_scale"), mulligan.MULLIGAN_SCALE)
         self.tag_play_scale = _positive_scale(
             tag_cfg.get("play_scale"), policy.TAG_WEIGHT_SCALE)
+        # 单卡分强度：单独配置，缺/坏文件走默认值（默认开启）。
+        from .card_score import DEFAULT_CARD_POWER_SCALE
+        cp_cfg = _load_json(CARD_POWER_JSON)
+        cp_weights = cp_cfg.get("weights")
+        cp_weights = cp_weights if isinstance(cp_weights, dict) else {}
+        self.card_power_scale = _positive_scale(
+            cp_weights.get("card_power_scale"), DEFAULT_CARD_POWER_SCALE)
         self._deck_game_ts = ""
         self._deck_state: GameState | None = None
         self._reload_deck()
         self._recorded = False
         self._mulligan_shown = False
         self._mulligan_advice: dict[str, Any] | None = None
+        # 第一帧的留牌建议：局末复盘要用「当时的建议」对照实际保留，不能被清掉
+        self._mulligan_saved: dict[str, Any] | None = None
         self._turn_rec: review_mod.TurnRecord | None = None
         self._last_advice: dict[str, Any] | None = None
         self._game_turns: list[dict] = []
-        # 每回合的预测轨迹。局末只剩一个终局置信度，而它天然接近 1、
-        # 没有信息量；要判断「70% 置信度时实际对了多少次」只能靠这条轨迹。
-        self._trace: list[dict] = []
-        self.learned_count = 0
         self.last_findings: list[str] = []
         self._issues: list[str] = []
         # 待补清单的落点。测试把它改道到临时目录，所以必须走属性而不是模块常量
@@ -243,15 +266,37 @@ class Advisor:
 
     def _reload_deck(self) -> None:
         """每局开始重读卡组：两局之间用户可能改过牌，局内冻结不重读。"""
-        deck = _load_json(OUR_DECK_PATH)
-        self.our_deck: list[str] = deck.get("cards", [])
-        self.saved_decks = decks_mod.load(self.cards)
+        # 只读不写：Decks.log 落盘在 UI 启动线程里做，new Advisor 不许有副作用
+        self.saved_decks = decks_mod.load_all(self.cards)
+        self.our_deck: list[str] = []
+        self.our_deck_name: str = ""
+        self.our_class_cn: str = ""
+        self.our_tags: list[str] = []
+        self.our_archetype: str = ""
+        self.deck_summary: str = ""
+        self.deck_plan: dict = {}
+        self.policy_weights = dict(self._base_weights)
         self._auto_deck: decks_mod.SavedDeck | None = None
-        self._deck_manual = bool(self.our_deck)
-        self.our_deck_name: str = deck.get("name", "")
-        self.our_class_cn: str = deck.get("class_cn", "") or deck.get("class", "")
-        self.our_tags: list[str] = deck.get("tags", [])
-        self.our_archetype: str = deck.get("archetype", "")
+        self._deck_manual = False
+        # 预选的那套只是拿来显示，局首还要让 queued 有机会顶掉它
+        self._deck_preselected = False
+        mines = [d for d in self.saved_decks if d.source == "mine"]
+        if len(self.saved_decks) == 1 or len(mines) == 1:
+            # 开局前窗口也要有东西显示：只有一套（或只手录了一套）就直接认
+            self._apply_deck(mines[0] if len(mines) == 1 else self.saved_decks[0])
+            self._deck_preselected = True
+
+    def _apply_deck(self, deck: decks_mod.SavedDeck) -> None:
+        """选中一套牌：卡表、概要、标签、计划、卡组乘数一起换，别让界面各说各话。"""
+        self._auto_deck = deck
+        self.our_deck = [cid for cid, n in deck.cards.items() for _ in range(n)]
+        self.our_deck_name = deck.name
+        self.our_class_cn = deck.class_cn
+        self.our_tags = list(deck.tags)
+        self.our_archetype = deck.archetype
+        self.deck_summary = deck.summary
+        self.deck_plan = deck.plan if isinstance(deck.plan, dict) else {}
+        self.policy_weights = deck_weights(self.our_deck, self.cards, self._base_weights)
 
     def snapshot(self, st: GameState) -> dict[str, Any]:
         # 新局判定跟 ui._update 同源：watcher 每局换对象，回放里靠 _create_ts 变化。
@@ -340,24 +385,30 @@ class Advisor:
         if (st.phase == "mulligan" or need_fallback) and ours.hand:
             hand = [c for c in (self.cards.get(v.get("id") or "") for v in ours.hand)
                     if c and not self.cards.is_token(c.id) and c.name != "幸运币"]
-            # 起手没场面，留牌阶段要忽略局面信号；对局内补的那次留牌同理。
-            mulligan_situation = situation if own_phase == "mulligan" else dataclasses.replace(
-                situation, phase="mulligan")
-            self._mulligan_advice = {
-                "advice": _by_hand_order(hand, mulligan.advise(
-                    hand,
-                    cards=self.cards,
-                    prediction=pred,
-                    our_tags=self.our_tags,
-                    is_first=st.our_id == 1,
-                    weights=self.mulligan_weights,
-                    opp_class=opp.class_en or "",
-                    situation=mulligan_situation,
-                    tag_weight_overrides=self.tag_weight_overrides,
-                    tag_scale=self.tag_mulligan_scale,
-                )),
-            }
-            self._mulligan_shown = True
+            # 客户端留牌阶段常不给 cardId，这里解析出来是空的；别用空手牌算出一份
+            # 空建议后把 _mulligan_shown 置真，否则进对局后 need_fallback 永远不再补算
+            if hand:
+                # 起手没场面，留牌阶段要忽略局面信号；对局内补的那次留牌同理。
+                mulligan_situation = situation if own_phase == "mulligan" else dataclasses.replace(
+                    situation, phase="mulligan")
+                self._mulligan_advice = {
+                    "advice": _by_hand_order(hand, mulligan.advise(
+                        hand,
+                        cards=self.cards,
+                        prediction=pred,
+                        our_tags=self.our_tags,
+                        is_first=st.our_id == 1,
+                        weights=self.mulligan_weights,
+                        opp_class=opp.class_en or "",
+                        situation=mulligan_situation,
+                        tag_weight_overrides=self.tag_weight_overrides,
+                        tag_scale=self.tag_mulligan_scale,
+                        card_power_scale=self.card_power_scale,
+                    )),
+                }
+                self._mulligan_shown = True
+                if self._mulligan_saved is None:
+                    self._mulligan_saved = self._mulligan_advice
         # 兜底那次只算一帧，但留牌窗要一直挂到起手回合结束——缓存住每帧回填，
         # 否则建议闪一下就没、窗口跟着缩回去。过了起手回合就清掉，别挡着选牌位。
         early = st.phase == "mulligan" or (st.phase == "playing" and st.turn <= 2)
@@ -367,6 +418,9 @@ class Advisor:
             self._mulligan_advice = None
 
         self._ensure_deck(st)
+        # 自动选中的牌是这帧才认出来的，牌库上限要跟着补一次，别停在 30
+        if self.our_deck and st.deck_size != len(self.our_deck):
+            st.deck_size = len(self.our_deck)
         deck_ctx = self._deck_context(st)
         if deck_ctx:
             # 标题张数服从「对战信息」的真实读数：实体计数含洗回牌库的牌，
@@ -428,7 +482,6 @@ class Advisor:
             self._turn_rec = None
             self._last_advice = None
             self._game_turns = []
-            self._trace = []
             self.last_findings = []
             self._issues = []
             self._unknown_turn_seen = set()
@@ -532,6 +585,8 @@ class Advisor:
             side=0,
             tag_weights=tag_weights,
             tag_scale=tag_scale,
+            card_power_scale=self.card_power_scale,
+            plan=self.deck_plan,
         )
         lethal = result["lethal"]
         lines = policy.advice_lines(result)
@@ -557,7 +612,7 @@ class Advisor:
 
     def _ensure_deck(self, st: GameState) -> None:
         """没有手动登记卡组时，从 Decks.log + 已经看到的牌自动认出这局用的是哪套。"""
-        if self._deck_manual or self._auto_deck is not None:
+        if self._deck_manual or (self._auto_deck is not None and not self._deck_preselected):
             return
         if not self.saved_decks:
             return
@@ -565,7 +620,23 @@ class Advisor:
         # 优先用「点开始对战时客户端写下的那套牌」——这是直接读到的，不是猜的
         queued = decks_mod.load_queued(self.cards)
         if queued and (not our_class or queued[-1].class_en == our_class):
-            self._auto_deck = queued[-1]
+            q = queued[-1]
+            # queued 来自客户端，没有手写字段；先在候选里找同一套，别把概要/计划丢了
+            for d in self.saved_decks:
+                if q.deck_id and q.deck_id == d.deck_id:
+                    self._apply_deck(d)
+                    self._deck_preselected = False
+                    return
+                if q.code and q.code == d.code:
+                    self._apply_deck(d)
+                    self._deck_preselected = False
+                    return
+                if q.cards and dict(q.cards) == dict(d.cards):
+                    self._apply_deck(d)
+                    self._deck_preselected = False
+                    return
+            self._apply_deck(q)
+            self._deck_preselected = False
             return
         seen = list(st.our_hand_ids) + list(st.our_played) + list(st.our_deck_ids)
         deck, score = decks_mod.best_match(self.saved_decks, seen, our_class, self.cards)
@@ -573,7 +644,8 @@ class Advisor:
             return
         # 同职业只有一套牌：直接认；多套牌就要求「看到的牌有 60% 命中」
         if score >= 0.6 or len([d for d in self.saved_decks if d.class_en == our_class]) == 1:
-            self._auto_deck = deck
+            self._apply_deck(deck)
+            self._deck_preselected = False
 
     def _deck_context(self, st: GameState) -> dict[str, Any]:
         """我方卡组还剩什么 —— 建议要「知道自己有什么牌」才谈得上取舍。"""
@@ -583,7 +655,7 @@ class Advisor:
             total = Counter(self._auto_deck.cards)
             name = self._auto_deck.name
             class_cn = self._auto_deck.class_cn
-            source = "auto"
+            source = self._auto_deck.source or "auto"
         else:
             if not self.our_deck:
                 return {}
@@ -611,7 +683,7 @@ class Advisor:
         # 关键牌 = 剩下的高费牌（通常是赢点）
         cards.sort(key=lambda x: (-x["cost"], x["name"]))
         key = [c for c in cards if c["cost"] >= 5][:3] or cards[:2]
-        return {
+        out: dict[str, Any] = {
             "name": name,
             "class_cn": class_cn,
             "left": left,
@@ -619,6 +691,11 @@ class Advisor:
             "key_cards": key,
             "source": source,
         }
+        # 只有配了概要才给这个键，老快照形状不变
+        summary = getattr(self, "deck_summary", "")
+        if summary:
+            out["summary"] = summary
+        return out
 
     def _choice_view(self, st: GameState) -> dict[str, Any] | None:
         ch = getattr(st, "choice", None)
@@ -714,11 +791,6 @@ class Advisor:
         if self._turn_rec is None or self._turn_rec.turn != st.turn:
             if self._turn_rec is not None and not self._turn_rec.killed:
                 self._game_turns.append(asdict(self._turn_rec))
-            self._trace.append({
-                "t": st.turn,
-                "arch": pred.archetype_id,
-                "conf": round(pred.confidence, 3),
-            })
             ours, opp = st.sides()
             self._turn_rec = review_mod.TurnRecord(
                 turn=st.turn,
@@ -730,6 +802,7 @@ class Advisor:
                 our_hp=ours.health,
                 opp_hp=opp.health,
                 advice=road,
+                **_turn_extras(st, advice),
             )
         else:
             ours, opp = st.sides()
@@ -738,6 +811,12 @@ class Advisor:
             self._turn_rec.hand = ours.hand_count
             self._turn_rec.opp_hp = opp.health
             self._turn_rec.killed = self._turn_rec.killed or opp.health <= 0
+            extras = _turn_extras(st, advice)
+            # 「这回合的建议」取回合开始那一帧；回合内每帧都重算，打完之后只剩
+            # 「结束回合」，会把复盘里「建议 vs 实际」的那一栏冲掉
+            extras.pop("advice_detail", None)
+            for key, value in extras.items():
+                setattr(self._turn_rec, key, value)
 
     def _finish_game(self, st: GameState, won: bool) -> None:
         if self._turn_rec is not None:
@@ -753,8 +832,25 @@ class Advisor:
             opp_class=opp.class_en,
             turns=self._game_turns,
         )
+        # 留牌建议是起手那一帧算的；这里只把它和实际保留拼在一起落盘
+        mull = dict(getattr(st, "mulligan", {}) or {})
+        # 起手被换掉的暗牌留牌时没有 cardId；到收局，打过的牌已经亮过，补回来
+        for h in mull.get("hand") or []:
+            if h.get("id"):
+                continue
+            e = st.entities.get(h.get("eid"))
+            if e is not None and e.card_id:
+                h["id"] = e.card_id
+                card = self.cards.get(e.card_id) if self.cards else None
+                h["name"] = card.name if card is not None else e.card_id
+        saved = self._mulligan_saved or {}
+        if mull and saved.get("advice"):
+            mull["advice"] = list(saved["advice"])
+        # 写进 games.jsonl：复盘工作单指向这一条，next 局覆盖 last_review.json 也不影响
+        rec.mulligan = mull
         review_mod.append_game(rec)
-        self.last_findings = review_mod.summarize(rec.as_dict())
+        game = rec.as_dict()
+        self.last_findings = review_mod.summarize(game)
         # 认不出的牌攒成交给人工的清单；这里只记录，绝不自动改 effects.json
         try:
             effects_pending.append_pending(
@@ -775,6 +871,8 @@ class Advisor:
                         "our_class": rec.our_class,
                         "opp_class": rec.opp_class,
                         "turns": rec.turns[-1]["turn"] if rec.turns else 0,
+                        "turn_details": rec.turns,
+                        "mulligan": mull,
                         "findings": list(getattr(self, "last_findings", [])),
                         "issues": list(self._issues),
                         "unmodelled": list(getattr(st, "unmodelled", [])),
@@ -787,32 +885,12 @@ class Advisor:
         except OSError:
             pass
         self._game_turns = []
+        self._mulligan_saved = None
 
     def _record_result(self, st: GameState, pred: Prediction) -> None:
         opp = st.sides()[1]
         # 局末回看：用全部已见牌重新判一次「它到底是什么」。
-        # 这份才是能拿来学习的标签，pred 只是当时的猜测。
         truth = self.predictor.retrospect(opp.class_en or "", st.revealed_opp_order)
-        row = observation_row(st, pred, truth, self._trace)
-        self._trace = []
-        try:
-            DATA_DIR.mkdir(parents=True, exist_ok=True)
-            with OBSERVATIONS_PATH.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            # 裸追加无上限会把历史越堆越大，重聚类是按行数平方涨的
-            if OBSERVATIONS_PATH.exists():
-                # splitlines 会按 U+2028 等 Unicode 边界切断含牌名的整行；
-                # 只按 \n 切，并去掉末尾空串，免得它占掉一行的份额
-                lines = OBSERVATIONS_PATH.read_text(encoding="utf-8", errors="replace").split("\n")
-                if lines and not lines[-1]:
-                    lines.pop()
-                if len(lines) > MAX_OBSERVATIONS:
-                    tmp = OBSERVATIONS_PATH.with_suffix(OBSERVATIONS_PATH.suffix + ".tmp")
-                    tmp.write_text("\n".join(lines[-MAX_OBSERVATIONS:]) + "\n", encoding="utf-8")
-                    os.replace(tmp, OBSERVATIONS_PATH)
-        except OSError as exc:
-            _log_err(f"record_result 写盘失败：{type(exc).__name__}: {exc}")
-            return
         # 记对手形态也要用真值：拿预测值记，等于把偏差固化成先验。
         # 这里存显示名 —— posteriors() 是按名字（含「职业·形态」的短名）匹配的。
         if truth.trusted:
@@ -822,74 +900,4 @@ class Advisor:
                 _memory.record_opponent(opp.class_en or "", truth.name)
             except Exception as exc:
                 _log_err(f"记录对手形态失败：{type(exc).__name__}: {exc}")
-        # 自动学习：样本够了就长出新原型，下一次遇到同样的牌就认得
-        try:
-            from . import learn as learn_mod
 
-            added = learn_mod.absorb_observations(self.cards, self.meta, min_games=2)
-            if added:
-                self.predictor = DeckPredictor(self.meta, self.cards)
-                self.learned_count += added
-                # 只有真长出新原型才落盘：每局无条件 save 会白写一遍、还可能覆盖手改
-                try:
-                    self.meta.save()
-                except OSError as exc:
-                    _log_err(f"原型库落盘失败：{type(exc).__name__}: {exc}")
-        except Exception as exc:
-            _log_err(f"自动学习失败：{type(exc).__name__}: {exc}")
-
-def observation_row(
-    st: GameState, pred: Prediction, truth: RetroTruth, trace: list[dict]
-) -> dict[str, Any]:
-    """一局结束后写进 observations.jsonl 的那一行。
-
-    单独抽出来是为了能被测：schema 一旦漂移，学习端会静默读到空值，
-    而不会有任何报错。每个字段为什么存在都写在下面的注释里。
-    """
-    ours, opp = st.sides()
-    return {
-        "schema": 2,
-        "game_id": _new_game_id(),
-        "ts": datetime.now().isoformat(timespec="seconds"),
-        "our_class": ours.class_en,
-        "opp_class": opp.class_en,
-        "result": "win" if st.winner == st.our_id else "loss",
-        "turns": st.turn,
-        # 对手还剩多少牌、手上有几张：学习端靠它区分
-        # 「这张牌不在卡组」和「这张牌没抽到」，这是 P(c|A) 最大的偏差来源
-        "opp_deck_left": opp.deck_count,
-        "opp_hand": opp.hand_count,
-        # 带回合：早期权重以后能拟合，而不是继续手设 1.35/1.0/0.85
-        "revealed": [[cid, st.revealed_turns.get(cid, 0)]
-                     for cid in st.revealed_opp_order],
-        # 每回合的预测轨迹：终局置信度天然接近 1，算不出校准曲线
-        "trace": list(trace),
-        # 预测与真值分开存。以前只有一个 opp_archetype，存的是预测值，
-        # 先验学习却拿它当真值 —— 预测 A 就记成 A，A 的先验因此更高，
-        # 下次更爱预测 A。这条回路没有纠错力，只会放大偏差。
-        "pred_archetype": pred.archetype_id,
-        "pred_confidence": round(pred.confidence, 3),
-        "truth": truth.as_dict() if truth.archetype_id else None,
-        "unexpected_cards": list(truth.unexplained),
-        "our_hand": list(st.our_hand_ids),
-    }
-
-def _new_game_id() -> str:
-    """一局一个唯一 id，写进 observation_row 的 game_id 便于人工对账。"""
-    return datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
-
-def load_observations(path: Path = OBSERVATIONS_PATH) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    if not path.exists():
-        return rows
-    for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows

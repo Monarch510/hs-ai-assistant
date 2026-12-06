@@ -4,7 +4,7 @@
 ----------------------------------
 范围口径只有一份，直接用 hsai.tags.in_scope，不自己另算一套；但标签质量必须用
 **另一把尺子**量 —— 拿规则自己的判定证明规则对，等于什么都没证明。所以这里按
-CONTEXT.md 的 12 类定义独立复核。
+12 类定义独立复核。
 
 输出全部是给人看的：抽样表人工核对，可疑清单交给 Lead 决定要不要返工。
 
@@ -31,7 +31,7 @@ if str(ROOT) not in sys.path:  # 直接 python tools/tags_audit.py 时 sys.path[
 from hsai import paths  # noqa: E402
 from hsai.cards import TYPE_CN, Card, CardDB, load  # noqa: E402
 
-# CONTEXT.md 第 3 节定死的口径。改这里等于改验收标准，先问 Lead。
+# 12 类定义是定死的口径。改这里等于改验收标准，先问 Lead。
 # 独立复核用的标签表：必须与 hsai.tag_rules.TAG_ORDER 一致，但不 import 它
 # （拿规则自己的判定证明规则对没有意义）。#1 新增「未知」时这里漏同步，
 # #21 新增第 12 类「保护」时一并补齐；此前真实数据里的「未知」一直被误报非法标签。

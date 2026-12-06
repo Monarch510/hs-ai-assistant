@@ -28,8 +28,9 @@ import hsai.ui_state as ui_state_mod            # noqa: E402
 from hsai.ui import Overlay                     # noqa: E402
 from hsai.ui_theme import DEFAULT_WIDTH, LAYOUT_VERSION   # noqa: E402
 from hsai import ai as ai_mod                   # noqa: E402
-from hsai import cards, memory, feedback       # noqa: E402
+from hsai import cards, memory       # noqa: E402
 from hsai import cli_boot, cli_deck, cli_live, cli_meta, cli_review   # noqa: E402
+from hsai import decks as decks_mod                  # noqa: E402
 from hsai import cli as cli_mod                  # noqa: E402
 from hsai import review as review_mod           # noqa: E402
 from hsai.state import GameState                # noqa: E402
@@ -53,7 +54,6 @@ class _OverlayCase(unittest.TestCase):
             mock.patch.object(ui_mod, "DATA_DIR", self.root),
             mock.patch.object(ui_mod, "LAST_REVIEW_JSON", self.root / "last_review.json"),
             mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", self.root / "advice.jsonl"),
-            mock.patch.object(ui_mod, "ADVICE_FEEDBACK_JSONL", self.root / "feedback.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ai_mod, "is_ready", return_value=False),
         ]
@@ -170,11 +170,12 @@ class DeckFileImportTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.deck_path = self.root / "our_deck.json"
+        self.decks_dir = self.root / "decks"
         self.sentinel = '{"sentinel": true}'
         self.deck_path.write_text(self.sentinel, encoding="utf-8")
         patches = [
-            mock.patch.object(cli_deck, "OUR_DECK_PATH", self.deck_path),
-            mock.patch.object(cli_deck, "DATA_DIR", self.root),
+            mock.patch.object(decks_mod, "DECKS_DIR", self.decks_dir),
+            mock.patch.object(decks_mod, "OUR_DECK_JSON", self.deck_path),
             mock.patch.object(cli_deck, "_db", return_value=_FakeDB({"火球术", "寒冰箭"})),
         ]
         for p in patches:
@@ -190,7 +191,8 @@ class DeckFileImportTest(unittest.TestCase):
 
     def _assert_untouched(self) -> None:
         self.assertEqual(self.deck_path.read_text(encoding="utf-8"), self.sentinel)
-        self.assertFalse(self.deck_path.with_suffix(".json.tmp").exists())
+        self.assertEqual(list(self.decks_dir.glob("*.json")), [], "坏输入不该建卡组文件")
+        self.assertEqual(list(self.decks_dir.glob("*.tmp")), [])
 
     def test_bad_json_does_not_overwrite(self) -> None:
         p = self.root / "bad.json"
@@ -222,9 +224,11 @@ class DeckFileImportTest(unittest.TestCase):
         rc, out = self._run(p)
         self.assertEqual(rc, 0)
         self.assertIn("已保存 2 张牌", out)
-        data = json.loads(self.deck_path.read_text(encoding="utf-8"))
+        files = list(self.decks_dir.glob("*.json"))
+        self.assertEqual(len(files), 1)
+        data = json.loads(files[0].read_text(encoding="utf-8"))
         self.assertEqual(data["cards"], ["火球术", "寒冰箭"])
-        self.assertFalse(self.deck_path.with_suffix(".json.tmp").exists(), ".tmp 不能留")
+        self.assertFalse(list(self.decks_dir.glob("*.tmp")), ".tmp 不能留")
 
     def test_deck_set_is_no_longer_an_action(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
@@ -270,55 +274,8 @@ class CliArgumentGuardTest(unittest.TestCase):
         self.assertIn("日志不存在", buf.getvalue()) if False else self.assertIn("不存在", buf.getvalue())
 
 
-# ⑥ U4：AI 复盘异常要回滚标志；本地落盘失败不能连累其它落盘
-class AiReviewRetryTest(_OverlayCase):
-    def _thread_targets(self, fake) -> list:
-        return [c[1].get("target") for c in fake.Thread.call_args_list]
-
-    def test_failed_review_rolls_back_flag_and_can_retry(self) -> None:
-        ov = self.ov
-        ov._ai_reviewed = True
-        with mock.patch.object(ai_mod, "review", side_effect=RuntimeError("offline")):
-            ov._ai_review_worker(_snap(phase="game_over", turn=9))
-        self.assertFalse(ov._ai_reviewed, "本局要允许重试")
-
-        with mock.patch.object(ai_mod, "is_ready", return_value=True), \
-                mock.patch.object(ui_ai_mod, "threading") as fake:
-            ov._maybe_ai(_snap(phase="game_over", turn=9))
-        self.assertIn(ov._ai_review_worker, self._thread_targets(fake))
-
-    def test_local_write_failure_does_not_block_lessons(self) -> None:
-        ov = self.ov
-        with mock.patch.object(ai_mod, "review", return_value=(["教训"], [{"param": "tempo"}])), \
-                mock.patch.object(memory, "add_tunings", side_effect=OSError("disk")), \
-                mock.patch.object(memory, "add_lessons") as add_lessons:
-            ov._ai_review_worker(_snap(phase="game_over", turn=9))
-        add_lessons.assert_called_once()
-        self.assertTrue(ov._ai_reviewed, "网络调用成功不该回滚标志")
-
-
-# ⑦ U5：异步写回 _ai_lessons 后，等待界面要重画一次把教训显示出来
-class AsyncLessonRedrawTest(_OverlayCase):
-    def test_lessons_written_by_worker_show_up_in_review_panel(self) -> None:
-        ov = self.ov
-        ov._last_state = self.st
-        ov._last_game_ts = str(getattr(self.st, "_create_ts", "") or "")
-        ov._last_review = {"lessons": []}
-        ov._review_deadline = time.time() + 30
-        snap = _snap(phase="idle")
-
-        with mock.patch.object(ov.advisor, "snapshot", return_value=snap), \
-                mock.patch.object(ai_mod, "review", return_value=(["别在 6 费前铺满"], [])), \
-                mock.patch.object(memory, "add_lessons"), \
-                mock.patch.object(memory, "add_tunings"):
-            ov._update(self.st)                  # 第一帧：画一次（还没有教训）
-            self.assertTrue(ov._last_review_shown)
-            self.assertNotIn("别在 6 费前铺满", widget_texts(ov.body))
-            ov._ai_review_worker(snap)           # 模拟工作线程写回
-            self.assertFalse(ov._last_review_shown, "新数据到了要允许重画一次")
-            ov._update(self.st)                  # 第二帧：重画
-        self.assertIn("别在 6 费前铺满", widget_texts(ov.body))
-
+# ⑦ 复盘窗两帧只画一次（异步教训写回已移除，保留渲染去重语义）
+class ReviewRenderOnceTest(_OverlayCase):
     def test_two_frames_without_new_data_still_render_once(self) -> None:
         """保住 tests/test_audit_fixes_round3.py:141-150「两帧只画一次」。"""
         ov = self.ov
@@ -332,31 +289,6 @@ class AsyncLessonRedrawTest(_OverlayCase):
             ov._update(self.st)
             ov._update(self.st)
         self.assertEqual(render.call_count, 1)
-
-
-# ⑧ U6(a)：起反馈线程时传快照，worker 不读 self 的共享集合
-class FeedbackSnapshotTest(_OverlayCase):
-    def test_worker_uses_snapshot_even_if_shared_state_is_cleared(self) -> None:
-        ov = self.ov
-        ov._disagree_turns = {3}
-        ov._advice_by_turn = {3: {"mana": 3, "advice": ["打脸"], "actions": ["火球术"]}}
-        with mock.patch.object(ai_mod, "review", return_value=([], [])), \
-                mock.patch.object(memory, "add_lessons"), \
-                mock.patch.object(memory, "add_tunings"), \
-                mock.patch.object(ui_ai_mod, "threading") as fake:
-            ov._ai_review_worker(_snap(phase="game_over", turn=9))
-        calls = [c for c in fake.Thread.call_args_list
-                 if c[1].get("target") == ov._feedback_worker]
-        self.assertEqual(len(calls), 1)
-        turns, advice = calls[0][1]["args"]
-        self.assertEqual(turns, [3])
-
-        ov._disagree_turns = set()            # 模拟 new_game 跨局清零
-        ov._advice_by_turn = {}
-        with mock.patch.object(feedback, "build_summary", return_value="s") as bs, \
-                mock.patch.object(feedback, "feedback", return_value=[]):
-            ov._feedback_worker(turns, advice)
-        self.assertEqual([c["turn"] for c in bs.call_args[0][0]], [3])
 
 
 # ⑨ U6(b)：数据异常不该显示「渲染出错」，但必须留一行日志

@@ -12,20 +12,25 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import re
 from pathlib import Path
 from typing import Any
 
-from .cards import Card, CardDB
+from .cards import CLASS_CN, Card, CardDB
 from .paths import EFFECTS_PENDING_JSONL
 
 PENDING_PATH = EFFECTS_PENDING_JSONL
 
 
-def load_pending(path: Path | str | None = None) -> list[dict[str, Any]]:
+def load_pending(path: Path | str | None = None, prune: bool = False,
+                 cards_db: "CardDB | None" = None) -> list[dict[str, Any]]:
     """读待补清单；缺文件/坏行都按空处理。
 
     默认值在调用时才取 PENDING_PATH：测试会把模块常量改道到临时目录，
     写成 `path=PENDING_PATH` 会拿到 import 时的旧值。
+
+    prune=True 时把已经能被 parse_effect 识别的条目从清单里删掉（写回文件），
+    避免 UI/DSH 反复把同一批已修好的牌发回来。
     """
     target = Path(path or PENDING_PATH)
     if not target.exists():
@@ -41,7 +46,68 @@ def load_pending(path: Path | str | None = None) -> list[dict[str, Any]]:
             continue
         if isinstance(row, dict) and row.get("name"):
             rows.append(row)
-    return rows
+    if not prune or not rows:
+        return rows
+    # 卡牌库只加载一次：一行一载会让 21 行的清单拖出 20+ 次 IO
+    db = cards_db
+    if db is None:
+        try:
+            from . import cards as cards_mod
+            db = cards_mod.load()
+        except Exception:
+            db = None
+    kept = [r for r in rows if not _row_is_known(r, db)]
+    if len(kept) == len(rows):
+        return rows
+    # 写回精简后的清单；写失败宁可留着重复项也不丢数据
+    try:
+        target.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept),
+            encoding="utf-8",
+        )
+    except OSError:
+        return rows
+    return kept
+
+
+def _row_is_known(row: dict[str, Any], cards_db: CardDB | None) -> bool:
+    """这一行的牌现在 parse_effect 能识别了吗？
+
+    卡牌库里查不到的（事件卡 / token 卡）直接用行里存的 text 构造 Card 来判，
+    不能因为 db.get 拿不到就把已修好的牌留在清单里。
+    """
+    from . import model
+
+    cid = str(row.get("id") or "")
+    card = cards_db.get(cid) if (cards_db is not None and cid) else None
+    if card is None and cards_db is not None:
+        # 卡牌进库前写的行 id/text 都空、name 退化成原始 id；库更新后按名字再查，
+        # 否则这些行永远删不掉（BE_EVENT_106 就是这样卡住的）。
+        card = cards_db.by_name_or_id(str(row.get("name") or ""))
+    if card is not None and card.type in ("ENCHANTMENT", "HERO", "HERO_POWER"):
+        # 附魔/英雄实体不是「打出的牌」，早期卡库缺条目时漏进来，清掉
+        return True
+    if card is None:
+        text = str(row.get("text") or "")
+        if not text:
+            # 查无此牌且没存 text：既可能是真·未录入，也可能是 token/事件卡 db 没下。
+            # 没法判 known，必须留着，不能静默删（用户看不见了，问题就埋住了）。
+            return False
+        card = Card(
+            id=cid or "?",
+            name=str(row.get("name") or "?"),
+            cost=int(row.get("cost") or 0),
+            type=str(row.get("type") or "SPELL"),
+            card_class=str(row.get("card_class") or "NEUTRAL"),
+            text=text,
+        )
+    try:
+        eff = model.parse_effect(card)
+    except Exception:
+        return False
+    if not eff.known:
+        return False
+    return True
 
 
 def append_pending(names: list[str], cards: CardDB | None,
@@ -87,20 +153,26 @@ def _new_names(names: list[str], rows: list[dict[str, Any]]) -> list[str]:
     return out
 
 
-def build_prompt(rows: list[dict[str, Any]]) -> str:
-    """拼一段可以直接粘给 AI 的说明 + 待补清单。"""
+def build_prompt(rows: list[dict[str, Any]], cards_db: "CardDB | None" = None) -> str:
+    """待补牌素材：一行一张（id ｜ 名字 ｜ 费用 ｜ 类型 ｜ 职业），下一行卡面。"""
     if not rows:
         return "引擎没有待补的卡牌效果。"
-    head = [
-        "这个仓库是炉石传说本地副驾（Python 标准库）。下面这些牌的效果引擎解析不出来，",
-        "请在 data/effects.json 的 patterns 里补正则规则，或改 hsai/model_effects.py 的 parse_effect。",
-        "补完请跑 python -m unittest discover -s tests，并为新规则加一条用例。",
-        "",
-    ]
-    body = []
+    out: list[str] = []
     for row in rows:
-        body.append(f"- {row.get('name')}（{row.get('id') or '无 id'}，"
-                    f"{row.get('cost') if row.get('cost') is not None else '?'} 费，"
-                    f"{row.get('type') or '?'}）")
-        body.append(f"  卡面：{row.get('text') or '（卡面缺失）'}")
-    return "\n".join(head + body)
+        key = str(row.get("id") or row.get("name") or "")
+        card = cards_db.by_name_or_id(key) if cards_db is not None and key else None
+        name = (card.name if card is not None else None) or row.get("name") or "?"
+        cid = (card.id if card is not None else None) or row.get("id") or "无 id"
+        cost = row.get("cost")
+        if cost is None and card is not None:
+            cost = card.cost
+        ctype = row.get("type") or (card.type if card is not None else "") or "?"
+        cls = row.get("card_class") or (card.card_class if card is not None else "") or ""
+        head = f"- {cid} ｜ {name} ｜ {cost if cost is not None else '?'} 费 ｜ {ctype}"
+        if cls and cls != "NEUTRAL":
+            head += f"（{CLASS_CN.get(cls, cls)}）"
+        text = str(row.get("text") or (card.text if card is not None else "") or "").strip()
+        text = re.sub(r"<[^>]+>", "", text).strip()
+        out.append(head)
+        out.append("  卡面：" + (text or "（卡面缺失）"))
+    return "\n".join(out)

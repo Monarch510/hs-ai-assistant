@@ -105,6 +105,21 @@ class DeckTipLinesTest(unittest.TestCase):
         joined = "\n".join(_deck_tip_lines(card, 1, "5%"))
         self.assertIn("火焰", joined)
 
+    def test_tip_shows_four_axis_scores(self) -> None:
+        card = Card(id="CS2_029", name="火球术", cost=4, type="SPELL",
+                    text="造成6点伤害")
+        joined = "\n".join(_deck_tip_lines(card, 1, "5%"))
+        self.assertIn("维度：", joined)
+        for axis in ("场面", "资源", "伤害", "治疗"):
+            self.assertIn(axis, joined)
+        self.assertIn("伤害 6", joined)
+
+    def test_tip_minion_axis_includes_stats(self) -> None:
+        card = Card(id="X", name="测试随从", cost=3, type="MINION",
+                    atk=3, health=2)
+        joined = "\n".join(_deck_tip_lines(card, 1, "5%"))
+        self.assertIn("场面 5", joined)
+
 
 class DeckTipWindowTest(_Case):
     def _tip(self, payload=None):

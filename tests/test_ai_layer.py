@@ -60,7 +60,8 @@ class LessonsTest(unittest.TestCase):
 
         memory.LESSONS_PATH = self._orig
 
-    def test_prompt_contains_matched_lessons(self) -> None:
+    def test_prompt_does_not_inject_lessons(self) -> None:
+        # 教训读侧已去掉：历史 lessons 不再进 prompt，复盘改由 DSH 总结
         from hsai import memory
 
         memory.LESSONS_PATH = self.tmp
@@ -75,7 +76,7 @@ class LessonsTest(unittest.TestCase):
              "prediction": {"name": "掘骨恶鬼"}},
             ["打脸", "结束回合"],
         )
-        self.assertIn("对面 6 费前别铺满", prompt)
+        self.assertNotIn("对面 6 费前别铺满", prompt)
         self.assertIn("1. 结束回合", prompt)
 
     def test_unrelated_lesson_is_not_injected(self) -> None:

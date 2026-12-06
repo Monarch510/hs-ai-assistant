@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .cards import Card
@@ -19,7 +19,7 @@ _CN_NUM = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
 _CN_NUM_EXTRA = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5}
 
 
-def _pattern_effect(text: str) -> "Effect | None":
+def _pattern_effect(text: str, raw_text: str = "") -> "Effect | None":
     """按表里的顺序匹配；更具体的规则排在前面，命中的字段不会被后面的覆盖。"""
     # 规则表放在门面上，且会被 mock.patch 覆盖赋值，必须运行时回查，不能用本地全局副本
     from . import model
@@ -27,23 +27,29 @@ def _pattern_effect(text: str) -> "Effect | None":
     hit = None
     written: set[str] = set()      # 已经由更靠前的规则写过的字段
     for pat in table:
+        # no_placeholder 守卫：卡面有 {0}/{1} 占位符时跳过，别把默认替换值 4 当成真值
+        if pat.get("guard") == "no_placeholder" and "{0}" in (raw_text or ""):
+            continue
         m = re.search(pat.get("regex", ""), text or "")
         if not m:
             continue
-        eff = hit or Effect()
-        for field_name, raw in (pat.get("effect") or {}).items():
-            value: Any = raw
+        def _subst(raw: Any) -> Any:
             # -$1 表示「取捕获值再取负」：减费规则要用，否则负号会被 _as_int 吃掉
             if isinstance(raw, str) and raw.lstrip("-").startswith("$"):
                 neg = raw.startswith("-")
                 key = raw.lstrip("-")[1:]
                 if key.startswith("cn"):
                     token = m.group(int(key[2:]))
-                    value = _CN_NUM_EXTRA.get(token, 1)
+                    v = _CN_NUM_EXTRA.get(token, 1)
                 else:
-                    value = int(m.group(int(key)))
-                if neg:
-                    value = -value
+                    v = int(m.group(int(key)))
+                return -v if neg else v
+            return raw
+
+        eff = hit or Effect()
+        for field_name, raw in (pat.get("effect") or {}).items():
+            # 列表值（一牌多费用）逐元素替换，标量保持原样
+            value = [_subst(x) for x in raw] if isinstance(raw, list) else _subst(raw)
             if field_name in ("scope",):
                 eff.scope = str(value)
             elif field_name == "aoe":
@@ -57,7 +63,10 @@ def _pattern_effect(text: str) -> "Effect | None":
     return hit
 
 
-_DMG_AMOUNT_RE = re.compile(r"造成(\d+)点伤害")
+# 卡面富文本里「点」和「伤害」之间可能带换行（背刺「造成$2点\n伤害」），\s* 兼容
+_DMG_AMOUNT_RE = re.compile(r"造成\s*(\d+)点\s*伤害")
+# 兆示{0}。连击：造成3点伤害——整句被 {0} 占位守卫跳过，连击那半的真值由表规则补
+_COMBO_DAMAGE_RE = re.compile(r"连击[:：]\s*造成\s*(\d+)点\s*伤害")
 _HEAL_RE = re.compile(r"恢复(\d+)点生命值")
 _BUFF_RE = re.compile(r"获得\+(\d+)/\+(\d+)")
 _SUMMON_RE = re.compile(r"召唤(?:一个)?(\d+)/(\d+)")
@@ -152,6 +161,15 @@ class Effect:
     cost_delta_self: int = 0  # 我方手牌费用变化（负数=变便宜）
     cost_delta_opp: int = 0   # 敌方手牌费用变化（正数=变贵）
     armor: int = 0           # 获得护甲（战士/德鲁伊英雄技能）
+    steal_hp_base: int = 0   # 从最低血敌人偷血的基础值
+    steal_hp_per_blood: int = 0  # 每打出一个鲜血符文的加成
+    cost_if_legendary: int = 0  # 控制传说牌时的本牌费用（0 表示无条件）
+    destroy_n: int = 0       # 消灭 n 个敌方随从（腐臭吞噬者变体）
+    draw_n: int = 0          # 抽 n 张牌并减费（腐臭吞噬者冰霜变体）
+    draw_discount: int = 0   # 抽到的牌减费多少
+    summon_n: int = 0        # 召唤几个（腐臭吞噬者邪术变体）
+    summon_cost: int = 0     # 召唤物的费用
+    summon_costs: list[int] = field(default_factory=list)  # 一牌多费用：各召唤一个同费随从
     discover: int = 0        # 发现/获取几张：0 没有，1 一张，2 拿两张（表里也写数字）
     aoe: bool = False
     known: bool = True
@@ -164,7 +182,30 @@ class Effect:
             or self.hero_atk_bonus or self.destroy or self.steal or self.opp_hand_delta
             or self.set_hp or self.freeze or self.summon_atk or self.summon_hp
             or self.summon_count > 1 or self.mana or self.armor or self.discover
+            or self.steal_hp_base or self.cost_if_legendary
+            or self.destroy_n or self.draw_n or self.summon_n or self.summon_costs
         )
+
+
+# 腐臭吞噬者按上一张符文牌的符文向量变形；键是 (血, 冰, 邪)，值是变体卡号
+_DEVOURER_VARIANTS = {
+    (1, 0, 0): "BE_781T2", (2, 0, 0): "BE_781T3", (3, 0, 0): "BE_781T4",
+    (0, 1, 0): "BE_781T5", (0, 2, 0): "BE_781T6", (0, 3, 0): "BE_781T7",
+    (0, 0, 1): "BE_781T8", (0, 0, 2): "BE_781T9", (0, 0, 3): "BE_781T10",
+    (1, 1, 0): "BE_781T11", (1, 0, 1): "BE_781T12",
+    (2, 1, 0): "BE_781T13", (2, 0, 1): "BE_781T14",
+    (1, 2, 0): "BE_781T15", (1, 0, 2): "BE_781T16",
+    (0, 1, 1): "BE_781T17", (0, 2, 1): "BE_781T18", (0, 1, 2): "BE_781T19",
+    (1, 1, 1): "BE_781T1",
+}
+
+
+def devourer_variant_id(rune: dict) -> str | None:
+    """按符文向量返回腐臭吞噬者的变体卡号；没有符文/不认识的向量不变形。"""
+    if not rune:
+        return None
+    key = tuple(int(rune.get(k, 0) or 0) for k in ("blood", "frost", "unholy"))
+    return _DEVOURER_VARIANTS.get(key)
 
 
 def _as_int(v) -> int:
@@ -193,7 +234,9 @@ def parse_effect(card: Card) -> Effect:
     """把卡牌文本翻译成可执行效果。识别不出来就 known=False。"""
     # 数据里的文本带富文本标记：`造成$3点伤害`、`<b>战吼：</b>`，先去干净再匹配
     raw_text = card.text or ""
-    text = re.sub(r"<[^>]+>", "", raw_text).replace("$", "").replace("#", "")
+    # 升级/抉择类牌的占位符 {0} {1}：具体数值由对局选项决定，卡面上只是占位；
+    # 替换成常见值4让内置/表驱动正则有数可抓（伤害字段另有"{0}"守卫，不吃这个默认值）
+    text = re.sub(r"\{\d+\}", "4", re.sub(r"<[^>]+>", "", raw_text).replace("$", "").replace("#", ""))
     eff = Effect()
     if not text:
         eff.known = card.type != "SPELL"
@@ -208,7 +251,9 @@ def parse_effect(card: Card) -> Effect:
         elif "所有随从" in text:
             eff.scope = "all_minions"
 
-    if m := _DMG_AMOUNT_RE.search(text):
+    # 伤害数值若是占位符 {0}（升级/抉择牌），不是定值：跳过，让表驱动按牌名给近似值，
+    # 避免把占位符默认值误当成真实伤害打到全库同类牌上
+    if (m := _DMG_AMOUNT_RE.search(text)) and "{0}" not in raw_text:
         eff.damage = int(m.group(1))
         eff.aoe = "所有" in text
         if "所有随从" in text:
@@ -235,12 +280,26 @@ def parse_effect(card: Card) -> Effect:
                 any(w in c for w in face_words) for c in clauses
             ):
                 eff.minion_only = True
+    # 腐臭吞噬者变体：新增字段单独结算，别抢通用「消灭一个」「抽牌」规则的目标语义
+    if m := re.search(r"消灭([一二两三])个敌方随从", text):
+        eff.destroy_n = _CN_NUM.get(m.group(1), 1)
+    if m := re.search(r"抽([一二两三])张牌，其法力值消耗减少（(\d+)）点", text):
+        eff.draw_n = _CN_NUM.get(m.group(1), 1)
+        eff.draw_discount = int(m.group(2))
+    # 偷血（戈霍恩）：基础值固定，每使用一个鲜血符文再 +1（符文数由 state 累计）
+    if m := re.search(r"从生命值最低的敌人处偷取总计(\d+)点生命值", text):
+        eff.steal_hp_base = int(m.group(1))
+        eff.steal_hp_per_blood = 1 if "你每使用一个鲜血符文都会提高" in text else 0
+    # 条件减费：控制传说牌时本牌变为固定费用（文本已去 <b> 标签）
+    if m := re.search(r"如果你控制着传说牌，本牌的法力值消耗为（(\d+)）点", text):
+        eff.cost_if_legendary = int(m.group(1))
     if m := _HEAL_RE.search(text):
         eff.heal = int(m.group(1))
     if not eff.damage and not eff.heal:
         if m := re.search(r"恢复(\d+)点", text):
             eff.heal = int(m.group(1))
-    if m := _BUFF_RE.search(text):
+    # 占位符身材的 buff（{0}/{0}）：不是定值，跳过，别让默认值污染全库抉择牌
+    if (m := _BUFF_RE.search(text)) and "{0}" not in raw_text:
         eff.buff_atk, eff.buff_hp = int(m.group(1)), int(m.group(2))
     if "消灭所有" in text and "敌方随从" in text:
         # 「消灭所有攻击力小于或等于4的敌方随从」中间隔着条件，别当全场清场
@@ -253,13 +312,14 @@ def parse_effect(card: Card) -> Effect:
         # 「消灭所有攻击力大于或等于5的随从」这类带条件的群体消灭
         eff.destroy, eff.scope, eff.aoe = True, "all_minions", True
         eff.min_atk, eff.min_atk_op = _destroy_atk_condition(text)
-    elif "消灭一个" in text:
+    elif "消灭一个" in text and not eff.destroy_n:
         eff.destroy, eff.scope = True, "target"
         eff.min_atk, eff.min_atk_op = _destroy_atk_condition(text)
     # 方向丢了会把「小于3」当「杀大留小」，和卡面正好相反
     if eff.destroy and not eff.min_atk_op:
         eff.min_atk_op = ">="
-    if m := _DRAW_RE.search(text):
+    # 占位符张数的抽牌（{0}张牌）：跳过，避免把默认值当成固定抽 4 张
+    if (m := _DRAW_RE.search(text)) and "{0}" not in raw_text:
         eff.draw = _num(m.group(1))
     if m := _SUMMON_RE.search(text):
         eff.summon_atk, eff.summon_hp = int(m.group(1)), int(m.group(2))
@@ -293,10 +353,25 @@ def parse_effect(card: Card) -> Effect:
         eff.note = "梦境系列（随机之一，按 +2/+2 估）"
     # 攻击力文本：英雄加攻单独记（算进斩杀口径），其余算随从 buff。
     # 英雄那句也含「获得+N攻击力」，必须先判英雄，别让随从分支抢走。
-    if m := re.search(r"英雄获得\+(\d+)攻击力", text):
-        eff.hero_atk_bonus = max(eff.hero_atk_bonus, int(m.group(1)))
-    elif m := re.search(r"获得\+(\d+)攻击力", text):
-        eff.buff_atk = max(eff.buff_atk, int(m.group(1)))
+    # 占位符加攻的 buff（强化/抉择牌）：跳过，避免默认值污染全库
+    if "{0}" not in raw_text:
+        if m := re.search(r"英雄获得\+(\d+)攻击力", text):
+            eff.hero_atk_bonus = max(eff.hero_atk_bonus, int(m.group(1)))
+        elif m := re.search(r"获得\+(\d+)攻击力", text):
+            eff.buff_atk = max(eff.buff_atk, int(m.group(1)))
+    # 「+1攻击力」这类只给攻击不给血的随从强化（强化 AV_661e2 一类附魔牌）
+    if m := re.search(r"使其获得\+(\d+)攻击力", text):
+        if "{0}" not in raw_text:
+            eff.buff_atk = max(eff.buff_atk, int(m.group(1)))
+        else:
+            # 占位符强化：数值是选择时给的，给个最保守的 1 表示「有强化但不确定多少」
+            eff.buff_atk = max(eff.buff_atk, 1)
+    # 「使其获得+N生命值」（纯净藤蔓 TLC_813：条件分支——友方+2/敌方-2，
+    # 引擎无法建模分支，按友方增益近似；敌方减血那半记 note）
+    if m := re.search(r"使其获得\+(\d+)生命值", text):
+        eff.buff_hp = max(eff.buff_hp, int(m.group(1)))
+        if "-" in text:
+            eff.note = "敌友条件分支（敌方为减血），按友方增益近似"
     if "偷取" in text and "手牌" in text:
         if m := re.search(r"偷取[^。]*?(\d+)\s*张手牌", text):
             eff.draw = max(eff.draw, int(m.group(1)))
@@ -309,6 +384,26 @@ def parse_effect(card: Card) -> Effect:
         eff.summon_atk, eff.summon_hp = 2, 4
     if m := re.search(r"将所有随从的生命值变为(\d+)", text):
         eff.set_hp = int(m.group(1))
+    # 「将一个随从的属性值变为N/M」（巨鳗面具）：引擎无「设为固定身材」字段，
+    # 以 buff 近似（高估：无视原身材）；吸血/迫使攻击无法建模
+    if m := re.search(r"将一个随从的属性值变为(\d+)/(\d+)", text):
+        eff.buff_atk = max(eff.buff_atk, int(m.group(1)))
+        eff.buff_hp = max(eff.buff_hp, int(m.group(2)))
+        eff.note = "属性值变为固定身材（按buff近似）"
+    # 「使所有随从变形成为N/M的…」（群体变形）：变形近似消灭（绵羊还留在对面场上，低估）
+    if m := re.search(r"使所有随从变形成为(\d+)/(\d+)的", text):
+        eff.destroy = True
+        eff.scope = "all_minions"
+        eff.aoe = True
+        eff.note = "群体变形（近似全场消灭）"
+    # 「召唤一个友方随从的一个复制」（辛艾萨莉地标）：地标不在 known 的类型兜底里，
+    # 这里按召唤近似（复制的是已有的友方随从，身材不明，标 friendly 即可）
+    if re.search(r"召唤一个友方随从的(一个)?复制", text):
+        eff.summon_count = max(eff.summon_count, 1)
+        eff.scope = "friendly"
+    # 「使你牌库中所有法术牌的法力值消耗减少N点」（咒术洪流）：作用于牌库，按手牌减费近似
+    if m := re.search(r"使你牌库中所有法术牌的法力值消耗减少（(\d+)）点", text):
+        eff.cost_delta_self = -int(m.group(1))
     if "随机触发" in text and "亡语" in text:
         # 随机触发一个已死友方随从的亡语：具体效果无法预知，按「无收益」记录
         eff.known = True
@@ -330,11 +425,19 @@ def parse_effect(card: Card) -> Effect:
     if also := re.search(r"战吼[:：]?\s*造成(\d+)点伤害", text):
         eff.damage = max(eff.damage, int(also.group(1)))
 
+    # 「兆示{0}。连击：造成N点伤害」：整句含占位符，通用伤害分支按守卫跳过；
+    # 连击那半是真值，单独捞回来，别让整张牌落到未建模
+    if (m := _COMBO_DAMAGE_RE.search(text)) and not eff.damage:
+        eff.damage = int(m.group(1))
+
     # 表驱动补充：data/effects.json 里的规则优先于内置正则覆盖不到的写法
-    extra = _pattern_effect(text)
+    extra = _pattern_effect(text, raw_text)
     if extra is not None:
         if extra.damage and not eff.damage:
-            eff.damage, eff.scope, eff.aoe = extra.damage, extra.scope, extra.aoe
+            eff.damage, eff.aoe = extra.damage, extra.aoe
+            # 内置规则给出的 scope 比表更准时不盖（如「超过目标生命值…命中敌方英雄」→enemy_hero）
+            if not eff.scope or eff.scope == "target":
+                eff.scope = extra.scope
         if extra.heal and not eff.heal:
             eff.heal = extra.heal
         if extra.draw and not eff.draw:
@@ -367,10 +470,26 @@ def parse_effect(card: Card) -> Effect:
             eff.discover = _as_int(extra.discover)
         if extra.summon_hp and not eff.summon_hp:
             eff.summon_hp = _as_int(extra.summon_hp)
+        if extra.summon_n and not eff.summon_n:
+            eff.summon_n = _as_int(extra.summon_n)
+        if extra.summon_cost and not eff.summon_cost:
+            eff.summon_cost = _as_int(extra.summon_cost)
+        if isinstance(extra.summon_costs, (list, tuple)) and not eff.summon_costs:
+            # 表规则按 $n 替换后已是 int；防字符串混进数值字段
+            eff.summon_costs = [_as_int(c) for c in extra.summon_costs]
+        # 让对手召唤（脏鼠）：以前这条字段没搬，规则进了表却一点作用都没有
+        if extra.summon_opp and not eff.summon_opp:
+            eff.summon_opp = True
+        # 表规则可能交出 "$1" 替换后的字符串，直接比 int 会在全库解析时炸
+        _extra_sc = _as_int(extra.summon_count)
+        if _extra_sc > eff.summon_count:
+            eff.summon_count = _extra_sc
         if extra.steal:
             eff.steal = True
         if extra.set_hp and not eff.set_hp:
             eff.set_hp = _as_int(extra.set_hp)
+        if getattr(extra, "minion_only", False):
+            eff.minion_only = True
         if extra.min_atk and not eff.min_atk:
             eff.min_atk = _as_int(extra.min_atk)
             # 只拷门槛不拷方向会把「攻击力<=3」当成「>=3」，杀大留小
@@ -379,6 +498,17 @@ def parse_effect(card: Card) -> Effect:
 
     if re.search(r"获得\s*(?:一|1)?\s*个?\s*(?:空的)?\s*法力水晶", text):
         eff.mana = 1
+    # 「复原N个法力水晶」= 本回合直接多 N 费（滋养/激活/青铜守护巨龙的精华一族）。
+    # 「将一张可以复原两个法力水晶的饼干置入你的手牌」这类是生成手牌不是直接返费，
+    # 直接给 mana 会把 2 费牌算成白送；生成物由表驱动按 draw 记
+    if m := re.search(r"复原\s*([一二两三四五六七八九十]|\d+)\s*个?\s*法力水晶", text):
+        if "置入" not in text or "手牌" not in text:
+            token = m.group(1)
+            n = int(token) if token.isdigit() else _CN_NUM.get(token, 0)
+            eff.mana = max(eff.mana, n)
+    # 「填满所有空的法力水晶」（充能）：上限 10 颗，本回合按填满近似
+    if "填满所有空的法力水晶" in text:
+        eff.mana = max(eff.mana, 10)
     if "发现" in text:
         eff.discover = 1
     # 护甲的写法很杂：「获得2点护甲」「+2护甲」「本回合+2护甲」
@@ -387,11 +517,13 @@ def parse_effect(card: Card) -> Effect:
 
     # 召唤：中文数字 + 数量 + 攻/血（「召唤两个1/1的僵尸」「召唤五个2/1的」）
     _cn = {"一": 1, "两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7}
-    if m := re.search(r"召唤\s*(一|两|二|三|四|五|六|七|\d+)\s*[个只位]?\s*(\d+)\s*/\s*(\d+)", text):
-        token = m.group(1)
-        eff.summon_count = int(token) if token.isdigit() else _cn.get(token, 1)
-        eff.summon_atk, eff.summon_hp = int(m.group(2)), int(m.group(3))
-    elif m := re.search(r"复活为\s*(\d+)\s*/\s*(\d+)", text):
+    # 占位符身材的召唤（升级/抉择牌）：跳过内置正则，让表驱动按牌名给近似值
+    if "{0}" not in raw_text:
+        if m := re.search(r"召唤\s*(一|两|二|三|四|五|六|七|\d+)\s*[个只位]?\s*(\d+)\s*/\s*(\d+)", text):
+            token = m.group(1)
+            eff.summon_count = int(token) if token.isdigit() else _cn.get(token, 1)
+            eff.summon_atk, eff.summon_hp = int(m.group(2)), int(m.group(3))
+    if "{0}" not in raw_text and (m := re.search(r"复活为\s*(\d+)\s*/\s*(\d+)", text)):
         # 「将最多5份残骸复活为2/2」——按最多份数估
         cap = re.search(r"最多\s*(\d+)\s*份", text)
         eff.summon_count = min(int(cap.group(1)), 7) if cap else 1
@@ -408,13 +540,20 @@ def parse_effect(card: Card) -> Effect:
 
     # 「抽三张法力值消耗不同的牌」这类：抽 N 张后面还跟着限定语，
     # 原来的 抽N张牌 匹配不到，整张牌就被判成「效果未建模」
-    if not eff.draw:
+    if not eff.draw and "{0}" not in raw_text:
         if m := re.search(r"抽\s*(一|二|两|三|四|五|\d+)\s*张", text):
             token = m.group(1)
             eff.draw = int(token) if token.isdigit() else {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5}[token]
     if "回溯这张牌" in text:
         eff.known = True
         eff.note = "回溯：暂按无效果处理"
+        return eff
+    # 空效果 / 纯关键词占位：效果表写了 scope:none 就表示「这张牌本来就没动作」，
+    # 不该再被「未建模」降权（维持时间线、回荡恐怖）
+    if extra is not None and extra.scope == "none":
+        eff.known = True
+        if not eff.note:
+            eff.note = "空效果/未建模关键词（占位）"
         return eff
     # 「在你使用一张随从牌后，使其获得+X/+Y并使其休眠」：加成是延迟的，且目标会休眠，
     # 不能当成现在就到手的属性（否则这张牌会被严重高估）
@@ -429,9 +568,10 @@ def parse_effect(card: Card) -> Effect:
         or eff.hero_atk_bonus
         or eff.destroy or eff.summon_atk or eff.summon_hp or eff.summon_count > 1
         or eff.freeze or eff.mana or eff.armor
-        or eff.cost_delta_self or eff.cost_delta_opp
-        or eff.discover or eff.steal or eff.set_hp
-    ) or card.type in ("MINION", "WEAPON", "HERO")
+        or eff.cost_delta_self or eff.cost_delta_opp or eff.cost_if_legendary
+        or eff.discover or eff.steal or eff.set_hp or eff.steal_hp_base
+        or eff.destroy_n or eff.draw_n or eff.summon_n or eff.summon_costs
+    ) or card.type in ("MINION", "WEAPON", "HERO", "LOCATION")
     if not eff.known:
         eff.note = "效果未能建模"
     return eff

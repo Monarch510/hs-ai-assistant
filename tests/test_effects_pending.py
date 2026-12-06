@@ -68,6 +68,64 @@ class PendingRecordTest(unittest.TestCase):
         self.path.write_text('{"name": "好牌"}\nnot json\n\n', encoding="utf-8")
         self.assertEqual([r["name"] for r in effects_pending.load_pending(self.path)], ["好牌"])
 
+    def test_prune_drops_rows_that_now_parse(self) -> None:
+        """已能解析的牌（造成3点伤害）在 prune=True 时从清单里清掉。"""
+        self.path.write_text(
+            json.dumps({"name": "神秘法术", "id": "T_ONE", "cost": 3,
+                        "type": "SPELL", "text": "造成$3点伤害。"}, ensure_ascii=False) + "\n"
+            + json.dumps({"name": "未知牌", "id": "T_X", "cost": 1,
+                          "type": "SPELL", "text": "随机迫使一个友方随从攻击该随从"}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        rows = effects_pending.load_pending(self.path, prune=True, cards_db=self.db)
+        self.assertEqual([r["name"] for r in rows], ["未知牌"])
+        # 文件本身也被精简了
+        rows2 = effects_pending.load_pending(self.path)
+        self.assertEqual([r["name"] for r in rows2], ["未知牌"])
+
+    def test_prune_keeps_rows_for_cards_not_in_db(self) -> None:
+        """卡牌库查不到、又没存 text 的行不该被悄悄删掉。"""
+        self.path.write_text(
+            json.dumps({"name": "查无此牌", "id": "T_NOT_IN_DB", "cost": None,
+                        "type": "", "text": ""}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        rows = effects_pending.load_pending(self.path, prune=True, cards_db=self.db)
+        self.assertEqual([r["name"] for r in rows], ["查无此牌"])
+
+    def test_prune_resolves_rows_by_name_after_db_refresh(self) -> None:
+        """卡牌进库前写的行 id 是空的，库更新后按 name 回查也要能清掉。"""
+        self.path.write_text(
+            json.dumps({"name": "T_ONE", "id": "", "cost": None,
+                        "type": "", "text": ""}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        rows = effects_pending.load_pending(self.path, prune=True, cards_db=self.db)
+        self.assertEqual(rows, [])
+
+    def test_prune_drops_enchantment_rows(self) -> None:
+        """附魔实体不是打出的牌，不该留在待补清单。"""
+        db = cards.CardDB([
+            _card("T_ENC", "某附魔", type="ENCHANTMENT", text="法力值消耗减少。"),
+        ])
+        self.path.write_text(
+            json.dumps({"name": "某附魔", "id": "T_ENC", "cost": 0,
+                        "type": "ENCHANTMENT", "text": "法力值消耗减少。"}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        rows = effects_pending.load_pending(self.path, prune=True, cards_db=db)
+        self.assertEqual(rows, [])
+
+    def test_prune_off_keeps_everything(self) -> None:
+        """默认 prune=False 不动清单，保持原行为。"""
+        self.path.write_text(
+            json.dumps({"name": "神秘法术", "id": "T_ONE", "cost": 3,
+                        "type": "SPELL", "text": "造成$3点伤害。"}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        rows = effects_pending.load_pending(self.path)
+        self.assertEqual([r["name"] for r in rows], ["神秘法术"])
+
 
 class PendingPromptTest(unittest.TestCase):
     def test_prompt_carries_names_ids_and_card_text(self) -> None:
@@ -77,7 +135,17 @@ class PendingPromptTest(unittest.TestCase):
         self.assertIn("神秘法术", prompt)
         self.assertIn("T_ONE", prompt)
         self.assertIn("造成$3点伤害。", prompt)
-        self.assertIn("effects.json", prompt)
+        self.assertNotIn("这个仓库是", prompt)
+        self.assertNotIn("unittest", prompt)
+
+    def test_prompt_looks_up_card_text_when_row_lacks_it(self) -> None:
+        from hsai import cards
+        db = cards.load()
+        if db.get("MEND_505t2") is None:
+            self.skipTest("本地卡库缺少 MEND_505t2")
+        prompt = effects_pending.build_prompt([{"id": "MEND_505t2", "name": "MEND_505t2"}], db)
+        self.assertIn("导通", prompt)
+        self.assertIn("魔网", prompt)
 
     def test_empty_prompt_says_nothing_to_do(self) -> None:
         self.assertIn("没有待补", effects_pending.build_prompt([]))
@@ -93,6 +161,7 @@ class CliPendingTest(unittest.TestCase):
                                     "type": "SPELL", "text": "造成$3点伤害。"},
                                    ensure_ascii=False) + "\n", encoding="utf-8")
         with mock.patch.object(effects_pending, "PENDING_PATH", path), \
+                mock.patch.object(effects_pending, "_row_is_known", return_value=False), \
                 mock.patch("sys.stdout", new_callable=lambda: __import__("io").StringIO()) as out:
             rc = cli.main(["cards", "--pending"])
         self.assertEqual(rc, 0)
@@ -149,6 +218,37 @@ class DshBridgeTest(unittest.TestCase):
         blocker.write_text("", encoding="utf-8")
         with mock.patch.object(dsh_bridge, "REQUEST_FILE", blocker / "x" / "f.json"):
             self.assertFalse(dsh_bridge.queue_request("x", "y"))
+
+    def test_open_when_ready_prefers_token_url_from_stdout(self) -> None:
+        class _Stdout:
+            def __iter__(self):
+                return iter(["dsh: loading plugins\n",
+                             "dsh web: http://127.0.0.1:5577/?token=abc123\n"])
+
+            def close(self) -> None:
+                pass
+
+        class _Proc:
+            stdout = _Stdout()
+
+        with mock.patch.object(dsh_bridge.webbrowser, "open") as opened:
+            dsh_bridge._open_when_ready(_Proc(), "http://127.0.0.1:5577/")
+        opened.assert_called_once_with("http://127.0.0.1:5577/?token=abc123")
+
+    def test_open_when_ready_falls_back_to_plain_url(self) -> None:
+        class _Stdout:
+            def __iter__(self):
+                return iter(["dsh: loading plugins\n"])
+
+            def close(self) -> None:
+                pass
+
+        class _Proc:
+            stdout = _Stdout()
+
+        with mock.patch.object(dsh_bridge.webbrowser, "open") as opened:
+            dsh_bridge._open_when_ready(_Proc(), "http://127.0.0.1:5577/")
+        opened.assert_called_once_with("http://127.0.0.1:5577/")
 
 
 if __name__ == "__main__":

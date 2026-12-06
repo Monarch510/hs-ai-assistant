@@ -7,8 +7,8 @@ import tkinter as tk
 import json
 
 from . import cards as cards_mod
-from . import dsh_bridge, effects_pending
-from .paths import ROOT
+from . import effects_pending
+from . import review as review_mod
 from .ui_theme import FONT, GOLD, MUTED, PANEL, TEXT, TEXT_SOFT
 
 
@@ -63,63 +63,67 @@ class ReviewPanel:
                      font=(FONT, self.font_size - 1), anchor="w", justify="left",
                      wraplength=self.width - 46).pack(fill="x", pady=1)
         self._render_pending_line(inner)
-        # 被标「不赞同」的回合，AI 给出的教训 + 规则建议
-        for item in (getattr(self, "_feedback_items", []) or [])[:3]:
-            tk.Label(inner, text="不赞同复盘：" + str(item.get("lesson") or ""),
-                     bg=PANEL, fg="#e3b341", font=(FONT, self.font_size - 2),
-                     anchor="w", justify="left", wraplength=self.width - 46).pack(fill="x", pady=(2, 0))
-            if item.get("rule"):
-                tk.Label(inner, text="→ " + str(item["rule"]), bg=PANEL, fg=MUTED,
-                         font=(FONT, self.font_size - 3), anchor="w", justify="left",
-                         wraplength=self.width - 46).pack(fill="x")
-
-        lessons = [str(x) for x in (getattr(self, "_ai_lessons", []) or []) if str(x).strip()]
-        # 只显示和这局对手职业对得上的教训（教训里会提到职业名）
-        opp_cn = str((rev.get("opp_class") and cards_mod.CLASS_CN.get(str(rev.get("opp_class")), "")) or "")
-        others = {v for k, v in cards_mod.CLASS_CN.items() if v and v != opp_cn}
-        if opp_cn:
-            lessons = [x for x in lessons if not any(c in x for c in others)]
-        if lessons:
-            tk.Label(inner, text="AI 复盘", bg=PANEL, fg=GOLD,
-                     font=(FONT, self.font_size - 2, "bold"), anchor="w").pack(fill="x", pady=(5, 1))
-            for line in lessons[:3]:
-                tk.Label(inner, text=line, bg=PANEL, fg=TEXT_SOFT,
-                         font=(FONT, self.font_size - 2), anchor="w", justify="left",
-                         wraplength=self.width - 46).pack(fill="x")
 
         tk.Label(inner, text="开一局后这里会自动切换到对局信息", bg=PANEL, fg="#5b636e",
                  font=(FONT, self.font_size - 3), anchor="w").pack(fill="x", pady=(6, 0))
         self.collapsed = False
         self._render_collapsed()      # 必须调用：它负责把 panel 真正 pack 上去
 
-    def _render_pending_line(self, parent) -> None:
-        """待补规则的牌：一行计数 + 一个「去 DSH 处理」。
+    def _review_material(self) -> str:
+        """本局复盘的工作单；没有上一局时返回空串。"""
+        return review_mod.render_work_order(self._last_review or {}, [])
 
-        明细不在这儿展开 —— 一行一张牌会把复盘挤满，而且看的人先要知道「有几张」。
+    def _render_pending_line(self, parent) -> None:
+        """待补规则的牌 / 本局复盘工作单：一行计数 + 一个「去 DSH 处理」。
+
+        明细不在这儿展开 —— 一项项列出来会把复盘挤满，看的人先知道「有几项」。
         """
         try:
-            rows = effects_pending.load_pending(self._pending_path())
+            rows = effects_pending.load_pending(self._pending_path(), prune=True,
+                                                cards_db=self.cards)
         except OSError:
             rows = []
-        if not rows:
+        has_review = bool(self._last_review)
+        if not rows and not has_review:
             return
         row = tk.Frame(parent, bg=PANEL)
         row.pack(fill="x", pady=(4, 0))
-        tk.Label(row, text=f"有 {len(rows)} 张牌的效果引擎认不出", bg=PANEL, fg="#e3b341",
-                 font=(FONT, self.font_size - 2), anchor="w").pack(side="left")
+        bits = []
+        if has_review:
+            bits.append("本局复盘")
+        if rows:
+            bits.append(f"{len(rows)} 张牌的效果引擎认不出")
+        tk.Label(row, text="有 " + "、".join(bits), bg=PANEL, fg="#e3b341",
+                 font=(FONT, self.font_size - 2), anchor="w",
+                 wraplength=self.width - 120).pack(side="left")
         btn = tk.Label(row, text="去 DSH 处理", bg=PANEL, fg=GOLD, cursor="hand2",
                        font=(FONT, self.font_size - 2, "bold"))
         btn.pack(side="right", padx=(6, 0))
-        btn.bind("<Button-1>", lambda _e: self._open_dsh_for_pending(rows))
+        btn.bind("<Button-1>", lambda _e: self._copy_dsh_prompt(rows))
+        notice = getattr(self, "_pending_notice", "")
+        if notice:
+            tk.Label(parent, text=notice, bg=PANEL, fg=TEXT_SOFT,
+                     font=(FONT, self.font_size - 3), anchor="w",
+                     wraplength=self.width - 46).pack(fill="x", pady=(2, 0))
 
     def _pending_path(self):
         """待补清单落点。测试在 ui 模块上改道，所以运行时回查。"""
         from . import ui
         return getattr(ui, "EFFECTS_PENDING_JSONL", effects_pending.PENDING_PATH)
 
-    def _open_dsh_for_pending(self, rows) -> None:
-        """把清单交给 DSH（桥接文件 + 起窗口），在对应工作区开会话。不改解析规则。"""
-        prompt = effects_pending.build_prompt(rows)
-        _ok, msg = dsh_bridge.launch(prompt=prompt, workspace_path=str(ROOT))
-        self._log(f"未建模的牌交给 DSH：{msg}")
-        self._last_sig = None      # 下一帧重画，把启动结果写回那一行
+    def _copy_dsh_prompt(self, rows) -> None:
+        """把本局复盘工作单（含待补牌卡面）复制到剪贴板，让人自己粘到 DSH。"""
+        prompt = review_mod.render_work_order(
+            self._last_review or {}, rows, getattr(self, "cards", None))
+        if not prompt:
+            return
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(prompt)
+        except tk.TclError:
+            self._pending_notice = "复制失败，请手动复制清单"
+            self._log("DSH 复盘内容复制到剪贴板失败")
+        else:
+            self._pending_notice = f"已复制复盘工作单（待补 {len(rows)} 张），打开 DSH 按 Ctrl+V 粘贴"
+            self._log("DSH 复盘内容已复制到剪贴板")
+        self._render_last_review()   # 复盘期 _tick 只画一次，得自己重画才能看到结果

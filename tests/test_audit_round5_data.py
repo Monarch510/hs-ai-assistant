@@ -1,8 +1,9 @@
 """第 5 轮审查「数据 / JSONL / AI / 权重层」修复的回归护栏。
 
 只依赖标准库；落盘全用 tempfile / mock 改道，绝不碰真实 data/。
-对应审查项：6 脏 revealed、7 回填坏字节、18 坏字节行不吞整份、
-19 Unicode 行边界、20 AI 解析边角、26 数值字段反射、14 min_count 下界。
+对应审查项：6 脏 revealed、18 坏字节行不吞整份、19 Unicode 行边界、
+20 AI 解析边角、26 数值字段反射、14 min_count 下界。
+回填坏字节项已随观测链路移除。
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hsai import ai, cli_stats, effects_ai, feedback, learn_calibrate, memory, review
+from hsai import ai, cli_stats, effects_ai, memory, review
 from hsai.cards import Card, CardDB
 from hsai.infer import DeckPredictor
 from hsai.meta import Archetype, MetaDB
@@ -52,28 +53,6 @@ class DirtyRevealedTest(unittest.TestCase):
         self.assertAlmostEqual(t2.coverage, 1.0)
 
 
-# 7：backfill_truth 坏字节行不崩、null 行原样保留、两条好行都处理
-class BackfillTruthResilienceTest(unittest.TestCase):
-    def test_bad_bytes_and_null_row(self) -> None:
-        good1 = json.dumps({"opp_class": "MAGE", "revealed": []}, ensure_ascii=False)
-        good2 = json.dumps({"opp_class": "MAGE", "revealed": []}, ensure_ascii=False)
-        raw = (good1.encode("utf-8") + b"\n" + b"\xff\xfe bad utf8\n"
-               + b"null\n" + good2.encode("utf-8") + b"\n")
-        cards = CardDB([])
-        meta = MetaDB([])
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "obs.jsonl"
-            path.write_bytes(raw)
-            rep = learn_calibrate.backfill_truth(cards, meta, observations_path=path)
-            self.assertEqual(rep["total"], 2)
-            out_lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
-            self.assertIn("null", out_lines)
-            self.assertIn("\ufffd", "\n".join(out_lines))
-            good_rows = [json.loads(x) for x in out_lines
-                         if x.strip().startswith("{")]
-            self.assertEqual(len(good_rows), 2)
-
-
 # 18：好+坏+好 → 两条好行都还在（坏字节不再吞整份）
 class BadByteLineIsolationTest(unittest.TestCase):
     def _path(self, d: str) -> Path:
@@ -90,18 +69,6 @@ class BadByteLineIsolationTest(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual(rows[0].get("a"), 1)
             self.assertEqual(rows[1].get("b"), 2)
-
-    def test_feedback_load_recent(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "x.jsonl"
-            good = json.dumps({"items": [{"lesson": "甲", "rule": "乙"}]},
-                              ensure_ascii=False)
-            raw = (good.encode("utf-8") + b"\n" + b"\xff\xfe bad\n"
-                   + good.encode("utf-8") + b"\n")
-            path.write_bytes(raw)
-            out = feedback.load_recent(limit=3, path=path)
-            self.assertEqual(len(out), 1)
-            self.assertEqual(out[0]["lesson"], "甲")
 
     def test_append_truncation_keeps_broken_line(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -126,15 +93,6 @@ class UnicodeLineSeparatorTest(unittest.TestCase):
             rows = memory._read_jsonl(path)
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["note"], "前" + SEP + "后")
-
-    def test_feedback(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "x.jsonl"
-            payload = {"items": [{"lesson": "前" + SEP + "后", "rule": "乙"}]}
-            path.write_bytes((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
-            out = feedback.load_recent(limit=3, path=path)
-            self.assertEqual(len(out), 1)
-            self.assertIn(SEP, out[0]["lesson"])
 
     def test_review(self) -> None:
         with tempfile.TemporaryDirectory() as d:

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
+from collections import Counter
 from pathlib import Path
 
-from .advisor import OUR_DECK_PATH
-from .cards import DATA_DIR, CardDB
+from . import decks as decks_mod
+from .cards import CardDB
 from .cli_boot import _db
 from .meta import Archetype, MetaDB
+from .paths import DECKS_DIR
 
 
 def _deck_from_code(db: CardDB, code: str, name: str = ""):
@@ -29,33 +30,42 @@ def _deck_from_code(db: CardDB, code: str, name: str = ""):
         print("通常是版本太新，先跑一次 python -m hsai cards --update")
     return resolved
 
-def _write_deck(out: dict) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = OUR_DECK_PATH.with_suffix(OUR_DECK_PATH.suffix + ".tmp")
-    tmp.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, OUR_DECK_PATH)
-
 def cmd_deck(args: argparse.Namespace) -> int:
     db = _db()
     action = args.action
 
     if action == "show":
-        if OUR_DECK_PATH.exists():
-            print(OUR_DECK_PATH.read_text(encoding="utf-8"))
-        else:
-            print("尚未设置自己的卡组（python -m hsai deck mine <卡组代码>）")
+        saved = decks_mod.load_all(db)
+        # show 的位置参数复用 code 槽位，--name 也能当选择器
+        selector = getattr(args, "code", "") or getattr(args, "name", "") or ""
+        target = decks_mod.find_deck(selector, saved, DECKS_DIR)
+        if target is None and len(saved) == 1:
+            target = saved[0]
+        if target is None:
+            if saved:
+                print("多套卡组，请带 id / 文件名 / 名字选一套：")
+                for d in saved:
+                    print(f"  {d.class_cn:5s} {d.name}  (id {d.deck_id})")
+            else:
+                print("尚未设置自己的卡组（python -m hsai deck mine <卡组代码>）")
+            return 2
+        path = DECKS_DIR / f"{target.deck_id}.json"
+        try:
+            print(path.read_text(encoding="utf-8"))
+        except OSError:
+            # legacy 卡组还没落盘：按同一套牌的字段现拼一份，别让用户看到空
+            print(json.dumps(target.to_json(), ensure_ascii=False, indent=1))
         return 0
 
     if action == "list":
-        from . import decks as decks_mod
-
-        saved = decks_mod.load(db)
+        decks_mod.sync(db)
+        saved = sorted(decks_mod.load_all(db), key=lambda d: d.name)
         if not saved:
             print("没读到卡组。确认游戏写过日志（Decks.log）。")
             return 2
-        print(f"从 Decks.log 读到 {len(saved)} 套卡组：")
+        print(f"共有 {len(saved)} 套卡组：")
         for d in saved:
-            print(f"  {d.class_cn:5s} {d.size:2d}张  {d.name}  (id {d.deck_id})")
+            print(f"  {d.class_cn:5s} {d.size:2d}张  {d.name}  (id {d.deck_id}, {d.source})")
         return 0
 
     if action in ("add", "import"):
@@ -121,13 +131,14 @@ def cmd_deck(args: argparse.Namespace) -> int:
             if not resolved:
                 print("没解析出任何牌，未改动卡组")
                 return 2
-            _write_deck({
-                "name": payload.get("name") or "我的卡组",
-                "class": (payload.get("class") or "").upper(),
-                "tags": payload.get("tags") or [],
-                "cards": resolved,
-            })
-            print(f"已保存 {len(resolved)} 张牌 -> {OUR_DECK_PATH}")
+            name = str(payload.get("name") or "我的卡组")
+            path = decks_mod.mine_deck(
+                db, name=name,
+                class_en=str(payload.get("class") or "").upper(),
+                tags=payload.get("tags") or [],
+                counts=dict(Counter(resolved)),
+            )
+            print(f"已保存 {len(resolved)} 张牌 -> {path}")
             if missing:
                 print("以下名字没在卡牌库里找到：" + "、".join(missing))
             return 0
@@ -137,12 +148,11 @@ def cmd_deck(args: argparse.Namespace) -> int:
         resolved = _deck_from_code(db, args.code, args.name or "")
         if resolved is None:
             return 2
-        out = {
-            "name": args.name or resolved.name,
-            "class": resolved.card_class,
-            "tags": [],
-            "cards": [c.id for c in resolved.cards for _ in range(resolved.counts[c.id])],
-        }
-        _write_deck(out)
-        print(f"已保存我方卡组：{out['name']}（{len(out['cards'])} 张）")
+        name = args.name or resolved.name
+        counts = dict(resolved.counts)
+        path = decks_mod.mine_deck(
+            db, name=name, class_en=resolved.card_class,
+            counts=counts, code=args.code,
+        )
+        print(f"已保存我方卡组：{name}（{sum(counts.values())} 张）-> {path}")
         return 0

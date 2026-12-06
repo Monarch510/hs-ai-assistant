@@ -11,7 +11,7 @@ import unittest
 
 from hsai import cards as cards_mod
 from hsai import deckcode
-from hsai.meta import build_from_observations, key_card_rank, pick_key_cards
+from hsai.meta import key_card_rank, pick_key_cards
 
 # 一组固定的战士牌：1 费普通 × 3 + 2 费稀有 + 3 费传说
 COMMON_1 = "CORE_CS2_108"     # 斩杀 1费 普通
@@ -85,54 +85,6 @@ class KeyCardTest(unittest.TestCase):
 
     def test_unknown_cards_are_skipped(self) -> None:
         self.assertEqual(pick_key_cards({"NOT_A_REAL_CARD": 2}, self.db), [])
-
-class LearnedNameTest(unittest.TestCase):
-    """聚类出来的原型，名字取关键牌。"""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.db = cards_mod.load()
-
-    def _cluster(self, deck: list[str], n: int = 3) -> list[dict]:
-        return [{"opp_class": "WARRIOR", "revealed": deck}] * n
-
-    def test_name_uses_key_card_not_most_frequent(self) -> None:
-        obs = self._cluster([COMMON_1, COMMON_2, LEGENDARY_3])
-        meta = build_from_observations(obs, self.db, min_games=3)
-        self.assertEqual(len(meta), 1)
-        name = meta.archetypes[0].name
-        self.assertIn("摇滚教父沃恩", name)
-        self.assertNotIn("斩杀", name, "1 费普通牌出牌率最高，但不该拿来命名")
-
-    def test_two_decks_sharing_a_legendary_get_different_names(self) -> None:
-        """同职业两套牌共用同一张招牌牌时，名字必须区分开。
-
-        名字重复会让 opp_history 的先验记到两套牌头上（它是按名字匹配的）。
-        撞名时**不拼名字**，而是往后挪一张候选牌。
-        """
-        a = [LEGENDARY_3, COMMON_1, COMMON_2]
-        b = [LEGENDARY_3, COMMON_3, RARE_2]
-        meta = build_from_observations(self._cluster(a) + self._cluster(b),
-                                       self.db, min_games=3, threshold=0.34)
-        names = [x.name for x in meta]
-        self.assertEqual(len(names), 2, f"两套牌应该分成两个簇，实际：{names}")
-        self.assertEqual(len(set(names)), 2, f"名字撞了：{names}")
-        self.assertIn("战士·摇滚教父沃恩", names, "先到的那套用第一张关键牌")
-        self.assertNotIn("/", "".join(names), "名字里不该出现拼接的第二张牌")
-        self.assertTrue(all(n.count("·") == 1 for n in names), names)
-
-    def test_same_rarity_falls_back_to_play_rate(self) -> None:
-        """没有传说/史诗时，退到稀有；稀有也没有就退到普通，同档比出牌率。"""
-        obs = self._cluster([COMMON_1, COMMON_2, RARE_2])
-        meta = build_from_observations(obs, self.db, min_games=3)
-        name = meta.archetypes[0].name
-        self.assertIn("铸甲师", name, "稀有牌优先于普通牌，哪怕出牌率一样")
-
-    def test_name_is_stable_across_rebuilds(self) -> None:
-        obs = self._cluster([COMMON_1, COMMON_2, LEGENDARY_3])
-        first = build_from_observations(obs, self.db, min_games=3).archetypes[0].name
-        second = build_from_observations(obs, self.db, min_games=3).archetypes[0].name
-        self.assertEqual(first, second)
 
 class DeckCodeNameTest(unittest.TestCase):
     """没给名字的卡组代码，也按关键牌起名。"""

@@ -181,19 +181,6 @@ def build_decision_prompt(snap: dict[str, Any], actions: list[str]) -> str:
     our_cls = str(our.get("class_en") or "")
     opp_cls = str(opp.get("class_en") or "")
     arch = str(pred.get("name") or "")
-    lessons: list[str] = []
-    for item in memory.query_lessons(our_cls, opp_cls, arch, 2):
-        key = item[:6]
-        if any(key in seen or seen in item[:6] for seen in [l[:6] for l in lessons]):
-            continue
-        lessons.append(item)
-        if len(lessons) >= 2:
-            break
-    if lessons:
-        lines.append("")
-        lines.append("你之前的教训（同对局）：")
-        for item in lessons:
-            lines.append(f"- {item}")
     # 相似局面下你上次的选择，比抽象教训更容易照着做
     cases = memory.query_cases(our_cls, opp_cls, arch,
                                int(our.get("mana") or 0), len(our.get("board") or []), 2)
@@ -295,10 +282,12 @@ def _tuning_row(name: str, delta: Any, why: Any) -> dict[str, Any] | None:
 # 引擎真实存在的旋钮：权重键 + 标签名。加新旋钮时这里和 DEFAULT_WEIGHTS /
 # TAG_ORDER 一起改，否则 AI 提了也没人认。
 def _tunable_params() -> set[str]:
+    from .card_score import DEFAULT_AXIS_WEIGHTS
     from .model import DEFAULT_WEIGHTS
     from .tag_rules import TAG_ORDER
 
-    return set(DEFAULT_WEIGHTS) | {t for t in TAG_ORDER if t != "未知"}
+    return (set(DEFAULT_WEIGHTS) | set(DEFAULT_AXIS_WEIGHTS) | {"card_power_scale"}
+            | {t for t in TAG_ORDER if t != "未知"})
 
 
 _TUNABLE = _tunable_params()

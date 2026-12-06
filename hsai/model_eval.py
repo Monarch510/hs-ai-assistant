@@ -19,6 +19,62 @@ DEFAULT_WEIGHTS = {
     "fatigue": 0.6,     # 牌库差 / 疲劳伤害（残局里牌多的一方更能拖）
 }
 
+def deck_multipliers(deck_ids, cards_db) -> dict[str, float]:
+    """从 30 张牌推这套牌的倾向，返回权重乘数；牌太少（<10）返回空。
+
+    只动倾向、不改比分结构：乘数累计后逐项限制在 [0.5, 2.5]，
+    一套牌最多把某个维度推高一倍半，避免单局噪声被放大成硬规则。
+    """
+    cards = [c for c in (cards_db.get(cid) for cid in (deck_ids or ())) if c is not None]
+    n = len(cards)
+    if n < 10:
+        return {}
+
+    cheap = spells = minions = 0
+    cost_sum = 0
+    for c in cards:
+        cost = c.cost or 0
+        cost_sum += cost
+        if cost <= 2:
+            cheap += 1
+        ctype = c.type or ""
+        if ctype == "SPELL":
+            spells += 1
+        elif ctype == "MINION":
+            minions += 1
+    avg_cost = cost_sum / n
+
+    out: dict[str, float] = {}
+
+    def mul(key: str, value: float) -> None:
+        out[key] = out.get(key, 1.0) * value
+
+    if cheap / n >= 0.5:
+        mul("face", 1.25)
+        mul("health", 0.8)
+        mul("fatigue", 0.7)
+    if spells / n >= 0.45:
+        mul("face", 1.15)
+        mul("hand", 1.1)
+        mul("aoe_risk", 0.9)
+    if avg_cost >= 4.0:
+        mul("fatigue", 1.4)
+        mul("face", 0.85)
+        mul("health", 1.15)
+        mul("aoe_risk", 1.2)
+    if minions / n >= 0.6:
+        mul("tempo", 1.1)
+        mul("aoe_risk", 1.25)
+    return {k: round(min(2.5, max(0.5, v)), 3) for k, v in out.items()}
+
+def deck_weights(deck_ids, cards_db, base=None) -> dict[str, float]:
+    """全局权重 × 卡组特征乘数；没登记卡组时原样返回。"""
+    w = {**DEFAULT_WEIGHTS, **(base or {})}
+    for k, mult in deck_multipliers(deck_ids, cards_db).items():
+        if k in w:
+            w[k] = round(w[k] * mult, 3)
+    return w
+
 def resource_score(side_state, cards=None) -> float:
     """估算一方还有多少「资源」。
 

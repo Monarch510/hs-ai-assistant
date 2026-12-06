@@ -69,6 +69,8 @@ from .model_units import Board, SideState, Unit  # noqa: E402
 from .model_eval import (  # noqa: E402
     DEFAULT_WEIGHTS,
     _adjacency_value,
+    deck_multipliers,
+    deck_weights,
     evaluate,
     resource_score,
 )
@@ -90,6 +92,8 @@ __all__ = [
     "evaluate",
     "resource_score",
     "DEFAULT_WEIGHTS",
+    "deck_multipliers",
+    "deck_weights",
     "_EFFECT_TABLE",
     "_DB",
 ]

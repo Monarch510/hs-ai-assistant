@@ -10,8 +10,9 @@ import tkinter as tk
 from typing import Any
 
 from .cards import CLASS_CN, MECHANIC_CN, RARITY_CN, TYPE_CN, Card
+from .card_score import AXES, score_card
 from .state_types import _clean_text
-from .ui_text import _weight_summary, hud_row
+from .ui_text import HUD_ROWS, _weight_summary, hud_extra, hud_table
 from .ui_theme import (
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, DECK_VISIBLE_ROWS, FONT, GOLD,
     GREEN, MULL_COUNT, MUTED, PANEL, PANEL_HI, RARITY_COLOR, RARITY_EDGE, RED, RED_HI, TEXT,
@@ -27,7 +28,11 @@ _SCHOOL_CN = {"FIRE": "火焰", "FROST": "冰霜", "ARCANE": "奥术", "HOLY": "
 
 # 详情窗固定尺寸，先做大：卡面长文用 wraplength 折行，别挤成小字
 _TIP_WIDTH = 480
-_TIP_HEIGHT = 300
+_TIP_HEIGHT = 340
+
+
+def _num(value: float) -> str:
+    return f"{value:g}"
 
 
 def _wheel_dir(event) -> int:
@@ -65,6 +70,8 @@ def _deck_tip_lines(card, remaining: int, rate: str, func_tags=()) -> list[str]:
         lines.append(text)
     if func_tags:
         lines.append("功能：" + "·".join(func_tags))
+    vec, _ = score_card(card)
+    lines.append("维度：" + " · ".join(f"{axis} {_num(vec[axis])}" for axis in AXES))
     lines.append(f"剩余 ×{remaining} · 抽取率 {rate}")
     return lines
 
@@ -121,23 +128,58 @@ class Renderer:
             self._fx_targets.append((mark, "glow"))
         tk.Frame(card, bg=GOLD, height=1).pack(fill="x")
         inner = tk.Frame(card, bg=PANEL)
-        self._hud_opp = tk.Label(inner, bg=PANEL, fg=TEXT, font=(FONT, self.font_size - 1),
+        f = (FONT, self.font_size - 1)
+
+        # 竖列表：表头「空 / 我方 / 对方」+ 五行数值。grid 只用在 table 容器内部，
+        # 别和 inner 的 pack 混用（同一父容器混两种布局管理器会出错）。
+        table = tk.Frame(inner, bg=PANEL)
+        table.grid_columnconfigure(0, weight=0)
+        table.grid_columnconfigure(1, weight=1)
+        table.grid_columnconfigure(2, weight=1)
+        head0 = tk.Label(table, text="", bg=PANEL, font=f, width=4, anchor="w")
+        head0.grid(row=0, column=0, sticky="w")
+        head_our = tk.Label(table, text="我方", bg=PANEL_HI, fg=TEXT, font=f, anchor="center")
+        head_our.grid(row=0, column=1, sticky="ew", padx=1)
+        head_opp = tk.Label(table, text="对方", bg=PANEL_HI, fg=TEXT, font=f, anchor="center")
+        head_opp.grid(row=0, column=2, sticky="ew", padx=1)
+        self._hud_heads = (head0, head_our, head_opp)
+        self._hud_cells: dict[tuple[str, str], tk.Label] = {}
+        for r, row in enumerate(HUD_ROWS, start=1):
+            name = tk.Label(table, text=row, bg=PANEL, fg=TEXT_SOFT, font=f,
+                            anchor="w", width=4)
+            name.grid(row=r, column=0, sticky="w")
+            self._hud_cells[(row, "name")] = name
+            for c, side in ((1, "our"), (2, "opp")):
+                cell = tk.Label(table, text="未知", bg=PANEL, fg=TEXT, font=f, anchor="center")
+                cell.grid(row=r, column=c, sticky="ew", padx=1)
+                self._hud_cells[(row, side)] = cell
+
+        # 表格下方附加行：奥秘/武器/任务/持续法术 + 对手预判，仍是常驻控件
+        self._hud_opp = tk.Label(inner, bg=PANEL, fg=TEXT_SOFT, font=f,
                                  anchor="w", justify="left", wraplength=self.width - 46)
-        self._hud_our = tk.Label(inner, bg=PANEL, fg=TEXT_SOFT, font=(FONT, self.font_size - 1),
+        self._hud_our = tk.Label(inner, bg=PANEL, fg=TEXT_SOFT, font=f,
                                  anchor="w", justify="left", wraplength=self.width - 46)
-        self._pred_label = tk.Label(inner, bg=PANEL, fg=MUTED, font=(FONT, self.font_size - 1),
+        self._pred_label = tk.Label(inner, bg=PANEL, fg=MUTED, font=f,
                                     anchor="w", justify="left", wraplength=self.width - 46)
         self._battle_box, self._battle_inner, self._battle_mark = box, inner, mark
+        self._hud_table = table
 
     def _render_battle_info(self, snap: dict[str, Any]) -> None:
-        """对战信息两行 + 预判一行：常驻控件原地更新文字。"""
+        """竖列表（表头 空/我方/对方 + 五行）和附加行都原地更新文字。"""
         if not self._widget_alive(getattr(self, "_battle_box", None)):
             self._build_battle_box()
         # 常驻控件不随 body 重建，字号得自己跟上「字号+/−」
         f = (FONT, self.font_size - 1)
         opp, our = snap.get("opp") or {}, snap.get("our") or {}
-        self._hud_opp.config(text=hud_row(opp, "对手"), font=f, wraplength=self.width - 46)
-        self._hud_our.config(text=hud_row(our, "我方"), font=f, wraplength=self.width - 46)
+        opp_vals, our_vals = hud_table(opp), hud_table(our)
+        for row in HUD_ROWS:
+            self._hud_cells[(row, "our")].config(text=our_vals[row], font=f)
+            self._hud_cells[(row, "opp")].config(text=opp_vals[row], font=f)
+            self._hud_cells[(row, "name")].config(font=f)
+        for head in self._hud_heads:
+            head.config(font=f)
+        self._hud_opp.config(text=hud_extra(opp, "对方"), font=f, wraplength=self.width - 46)
+        self._hud_our.config(text=hud_extra(our, "我方"), font=f, wraplength=self.width - 46)
         pred = snap.get("prediction") or {}
         folded = "对战信息" in (getattr(self, "_collapsed", ()) or ())
         self._battle_mark.config(text=("▸ " if folded else "▾ ") + "对战信息",
@@ -149,8 +191,12 @@ class Renderer:
         self._battle_inner.pack_forget()
         if not folded:
             self._battle_inner.pack(fill="x", padx=9, pady=(4, 7))
-            self._hud_opp.pack(fill="x", pady=1)
-            self._hud_our.pack(fill="x", pady=1)
+            self._hud_table.pack(fill="x")
+            for label in (self._hud_opp, self._hud_our):
+                if label.cget("text"):
+                    label.pack(fill="x", pady=1)
+                else:
+                    label.pack_forget()
             if pred:
                 text, tone = self._prediction_text(pred)
                 self._pred_label.config(text=text, fg=tone, font=f, wraplength=self.width - 46)
@@ -438,8 +484,6 @@ class Renderer:
         tk.Label(head, text=line.get("title") or "", bg=PANEL, fg=TEXT if first else MUTED,
                  font=(FONT, self.font_size - 1 + (1 if first else 0), "bold" if first else "normal"),
                  anchor="w", justify="left", wraplength=self.width - 70).pack(side="left", padx=(5, 0))
-        if first:
-            self._disagree_button(head, int(getattr(self, "_cur_turn", 0) or 0))
         score = line.get("score")
         if score:
             tk.Label(head, text=str(score), bg=PANEL, fg=GOLD if first else MUTED,
@@ -486,6 +530,7 @@ class Renderer:
         """牌库窗真正画出来的东西：张数、组成、动态宽度、字号、折叠状态。"""
         return (
             deck.get("left"),
+            deck.get("summary"),
             tuple((c.get("id"), c.get("count"), c.get("name"), c.get("cost"),
                    c.get("type_cn"))
                   for c in (deck.get("cards") or [])),
@@ -512,6 +557,12 @@ class Renderer:
             return
         tail = "未知" if left is None else str(left)
         inner = self._section("牌库剩余", display_title=f"牌库剩余 · {tail} 张")
+        if deck.get("summary"):
+            # 一句话打法放在标题下、明细上，弱化显示免得抢建议卡的注意力
+            # (0, 2) 这种上下不等的留白只能给 pack，Label 自己的 pady 只认单值
+            tk.Label(inner, text=f"打法：{deck['summary']}", bg=PANEL, fg=MUTED,
+                     font=(FONT, self.font_size - 1), anchor="w", justify="left",
+                     wraplength=self.deck_width - 20).pack(fill="x", pady=(0, 2))
         if not cards:
             # 牌库抽干也要留一行字，别让右窗塌成一整片底色
             tk.Label(inner, text="牌库已空", bg=PANEL, fg=MUTED,
@@ -790,21 +841,3 @@ class Renderer:
                  fg=GREEN if keep else RED,
                  font=(FONT, self.font_size + 1, "bold")).pack(
             fill="both", expand=True)
-
-    def _disagree_button(self, parent, turn: int) -> None:
-        """建议行末尾的「不赞同」标记：点一下标红，再点取消。"""
-        marked = turn in self._disagree_turns
-        lbl = tk.Label(parent, text="👎" if not marked else "👎✓",
-                       bg=PANEL, fg=RED if marked else "#5b636e",
-                       cursor="hand2", font=(FONT, self.font_size - 2))
-        lbl.pack(side="right", padx=(4, 0))
-        lbl.bind("<Button-1>", lambda _e, t=turn: self._toggle_disagree(t))
-
-    def _toggle_disagree(self, turn: int) -> None:
-        if not turn:
-            return
-        if turn in self._disagree_turns:
-            self._disagree_turns.discard(turn)
-        else:
-            self._disagree_turns.add(turn)
-        self._last_sig = None      # 下一帧会重画

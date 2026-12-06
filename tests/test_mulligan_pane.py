@@ -118,12 +118,13 @@ class PaneStructureTest(_Case):
             self.assertAlmostEqual(y, dy, delta=2)
 
     def test_mull_panes_spread_wide_enough_to_track_four_cards(self) -> None:
-        # 四扇窗要各自对正上面那张牌：第一扇和第四扇的中心至少隔开屏幕一半，
-        # 挤在中间一小条就对不上牌了（真实踩过）。
+        # 四扇窗要各自对正上面那张牌：第一扇和第四扇的中心至少隔开屏幕 40%，
+        # 挤在中间一小条就对不上牌了（真实踩过）。4 张全屏布局跨距约 0.44，
+        # 3 张约 0.40，50% 是按旧 1690 窗口化布局（0.66 跨距）写的，不适用全屏。
         sw = self.ov.root.winfo_screenwidth()
         first = self._pane("mull0")["pos"][0]
         last = self._pane("mull3")["pos"][0]
-        self.assertGreaterEqual(last - first, int(sw * 0.5))
+        self.assertGreaterEqual(last - first, int(sw * 0.4))
 
     def test_dragged_pane_keeps_its_own_place(self) -> None:
         # 手动摆过就不再被自动对齐覆盖；没动过的仍留在自动位置上

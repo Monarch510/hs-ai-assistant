@@ -25,6 +25,7 @@ prepare()                       # 没有 tkinter 就装替身
 
 import hsai.ui as ui_mod        # noqa: E402  必须在 prepare() 之后
 from hsai.ui import Overlay     # noqa: E402
+from hsai.ui_text import HUD_ROWS
 from hsai.ui_theme import ADVICE_VISIBLE_ROWS, DEFAULT_COLLAPSED, DECK_VISIBLE_ROWS
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -541,13 +542,21 @@ class RebuildPerceptionTest(_Case):
         ov = self.ov
         snap = self._deck_snap()
         ov._render(snap)
-        before = _label_text(ov._hud_our)
+        before = _label_text(ov._hud_cells[("手牌数", "our")])
         played = copy.deepcopy(snap)
         played["our"]["hand_count"] = 5
         ov._render(played)
-        after = _label_text(ov._hud_our)
+        after = _label_text(ov._hud_cells[("手牌数", "our")])
         self.assertNotEqual(before, after)
-        self.assertIn("手牌 5", after)
+        self.assertEqual(after, "5")
+
+    def test_battle_info_table_headers_empty_our_opp(self) -> None:
+        ov = self.ov
+        ov._render(self._deck_snap())
+        self.assertEqual([_label_text(h) for h in ov._hud_heads], ["", "我方", "对方"])
+        self.assertEqual([_label_text(ov._hud_cells[(row, "name")])
+                          for row in HUD_ROWS],
+                         ["血量", "护甲", "手牌数", "牌库数", "场攻"])
 
     def test_prediction_text_follows_confidence_change(self) -> None:
         ov = self.ov
@@ -563,10 +572,11 @@ class RebuildPerceptionTest(_Case):
         snap = self._deck_snap()
         ov.font_size = 9
         ov._render(snap)
-        before = (ov._hud_our.cget("font"), ov._battle_mark.cget("font"))
+        cell = ov._hud_cells[("血量", "our")]
+        before = (cell.cget("font"), ov._battle_mark.cget("font"))
         ov.font_size = 13
         ov._render(snap)            # 控件复用，字号必须原地更新，不能停在旧值
-        after = (ov._hud_our.cget("font"), ov._battle_mark.cget("font"))
+        after = (cell.cget("font"), ov._battle_mark.cget("font"))
         self.assertNotEqual(before[0], after[0], "字号+/− 后对战信息两行要跟着变大")
         self.assertNotEqual(before[1], after[1], "标题字号也要跟着变")
         self.assertIn("bold", str(after[1]), "标题的 bold 不能丢")

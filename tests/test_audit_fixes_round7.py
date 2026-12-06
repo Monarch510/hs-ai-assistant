@@ -54,29 +54,6 @@ class _Case(unittest.TestCase):
         self.addCleanup(lambda: self.ov.quit())
 
 
-class ReviewTurnsTest(_Case):
-    def test_summary_uses_turns_from_snapshot_not_cleared_advisor(self) -> None:
-        # _finish_game 已清空 _game_turns，快照里带着清空前的回合数
-        self.ov.advisor._game_turns = []
-        snap = {
-            "phase": "game_over", "turn": 9, "our_turns": 7,
-            "our": {"class_cn": "法师"}, "opp": {"class_cn": "战士"},
-            "deck": {"name": "测试卡组"}, "prediction": {"name": "测试预判"},
-            "review": [], "issues": [], "result": "win",
-        }
-        with mock.patch.object(ai_mod, "review", return_value=([], [])) as review:
-            self.ov._ai_review_worker(snap)
-        summary = review.call_args.args[1]
-        self.assertIn("记录了 7 个我方回合", summary)
-
-    def test_summary_falls_back_to_advisor_when_snapshot_lacks_turns(self) -> None:
-        self.ov.advisor._game_turns = [1, 2, 3]
-        snap = {"phase": "game_over", "turn": 3, "review": [], "issues": []}
-        with mock.patch.object(ai_mod, "review", return_value=([], [])) as review:
-            self.ov._ai_review_worker(snap)
-        self.assertIn("记录了 3 个我方回合", review.call_args.args[1])
-
-
 class KeyModeTransparencyTest(_Case):
     def test_key_mode_applies_to_both_windows(self) -> None:
         with mock.patch.object(self.ov.root, "attributes") as root_attr:

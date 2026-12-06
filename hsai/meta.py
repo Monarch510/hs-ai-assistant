@@ -8,8 +8,10 @@
 老的单文件格式会在第一次加载时自动拆开，原文件改名留档。
 
 来源两种：
-1. 导入（`hsai deck import` / `hsai meta import`）—— 外部卡组表
-2. 自举（`hsai meta rebuild`）—— 从你自己的对局记录聚类出来的本地环境
+1. 炉石盒子同步（`hsai meta sync-box`）—— 7 天标准天梯卡组表
+2. 导入（`hsai deck import` / `hsai meta import`）—— 外部卡组表
+
+不再从对局记录自举：预测用的先验不该被自己的预测喂出来。
 
 内置的示例原型（SEED）已经删掉了：它们不是真实天梯数据，却和真实卡组一起
 参与概率比较，等于给推断掺了噪声。
@@ -35,7 +37,7 @@ from .meta_naming import (
     RARITY_RANK, _copy_ratio, key_card_rank, pick_key_cards, content_id,
     _name_archetype, _jaccard,
 )
-from .meta_cluster import build_from_observations, import_archetypes
+from .meta_cluster import import_archetypes
 
 class MetaDB:
     def __init__(self, archetypes: Iterable[Archetype],

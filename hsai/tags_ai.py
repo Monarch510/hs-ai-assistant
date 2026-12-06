@@ -5,7 +5,7 @@
     → 每 40 张拼一段中文 prompt
     → AI 只返回 {"rows": {卡牌 id: {"tags": [...], "note": "..."}}}
     → 校验（标签必须在 TAG_ORDER、id 必须在本批、缺项记失败）
-    → 合并写入 data/card_tags_ai.json（格式见 docs/card-tagging/CONTEXT.md §4）
+    → 合并写入 data/card_tags_ai.json
 
 为什么只补待定：规则能定下来的牌不需要 AI 猜。AI 猜错的代价是将来出牌决策错，
 而且不报错、很难发现。所以失败策略从简（一次重试），剩下的交给人工兜底。
@@ -246,7 +246,7 @@ def run(pending_path: Path | str | None = None, out_path: Path | str | None = No
             print("AI 已关闭（data/ai.json 的 enabled=false），跳过。")
         else:
             print("AI 未配置，跳过：没有环境变量 HSAI_API_KEY，data/ai.json 里也没有 api_key。")
-        print("待定清单已保留；人工兜底方式见 docs/card-tagging/pending.md。")
+        print("待定清单已保留；请人工核对后补规则。")
         return 2
     if not items:
         if pending_path.exists():

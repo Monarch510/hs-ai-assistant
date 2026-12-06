@@ -15,6 +15,7 @@ from dataclasses import dataclass, fields
 from typing import Any, Iterable
 
 from .cards import CLASS_CN, Card, CardDB
+from .card_score import context_score
 from .infer import Prediction
 from .tag_rules import RULES, TAG_ORDER
 from .tag_weights import Situation, explain, tag_weights
@@ -139,6 +140,7 @@ def advise(
     situation: Situation | dict | None = None,
     tag_weight_overrides: dict[str, float] | None = None,
     tag_scale: float = MULLIGAN_SCALE,
+    card_power_scale: float = 0.0,
 ) -> list[dict[str, Any]]:
     """返回每张牌的留/换决策与理由，按分数从高到低。
 
@@ -231,6 +233,12 @@ def advise(
             score += bonus
             if tag_note and bonus:
                 reasons.append(tag_note)
+
+        if sit is not None and card_power_scale:
+            # 单卡分只在局势分支叠加，无 situation 的老路径逐字节不变；
+            # 单独吃 CAP，避免和标签分一起涨到两倍上限。
+            card_bonus = card_power_scale * context_score(card, sit)
+            score += max(-MULLIGAN_BONUS_CAP, min(MULLIGAN_BONUS_CAP, card_bonus))
 
         score = max(0.0, min(100.0, score))
         action = "keep" if score >= KEEP_THRESHOLD else "toss"

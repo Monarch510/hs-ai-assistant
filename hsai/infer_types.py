@@ -13,7 +13,7 @@ from .cards import Card
 from .tag_rules import RULES
 
 # 旧 classify 的 is_aoe/is_single_removal 已删，功能标签口径见 hsai/tag_rules.py
-# （CONTEXT.md 的 12 类）。单解排除群解：同一张牌不能同时进 aoe_risk 和 removal_risk 两行。
+# （12 类）。单解排除群解：同一张牌不能同时进 aoe_risk 和 removal_risk 两行。
 _is_aoe = RULES["群解"]
 
 
@@ -83,8 +83,8 @@ class RetroTruth:
     和 `Prediction` 是两件事：`Prediction` 回答「此刻我认为它是什么」，
     `RetroTruth` 回答「打完之后用全部已见牌回看，它最像哪套牌」。
 
-    只有后者能当标签用来学习。以前 `observations.jsonl` 只存了预测值，
-    先验学习拿它当真值 —— 预测偏哪套，先验就往哪套偏，形成自我确认。
+    两者必须分开记：拿预测当真值写进对局记录，复盘就会自我确认，
+    永远看不出当初判断偏在哪。
     """
 
     archetype_id: str = ""

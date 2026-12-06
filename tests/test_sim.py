@@ -6,7 +6,7 @@ import unittest
 
 from hsai import cards as cards_mod
 from hsai import learn, sim
-from hsai.meta import Archetype, MetaDB, build_from_observations
+from hsai.meta import Archetype, MetaDB
 
 
 def _arch(db, cls: str, name: str, ids: list[str], prior: float = 0.5) -> Archetype:
@@ -57,20 +57,6 @@ class LearnTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = cards_mod.load()
         cls.meta = _fixture_meta(cls.db)
-
-    def test_bootstrap_clusters(self) -> None:
-        obs = [
-            {"opp_class": "WARRIOR", "revealed": ["NEW1_025", "CORE_EX1_604", "CORE_EX1_046"]},
-            {"opp_class": "WARRIOR", "revealed": ["NEW1_025", "CORE_EX1_604"]},
-            {"opp_class": "WARRIOR", "revealed": ["NEW1_025", "CORE_EX1_046"]},
-            {"opp_class": "WARRIOR", "revealed": ["CORE_EX1_407", "CORE_CS2_108", "CORE_EX1_410"]},
-            {"opp_class": "WARRIOR", "revealed": ["CORE_EX1_407", "CORE_CS2_108"]},
-            {"opp_class": "WARRIOR", "revealed": ["CORE_EX1_407", "CORE_EX1_410"]},
-        ]
-        db = build_from_observations(obs, self.db, min_games=2, threshold=0.3)
-        self.assertEqual(len(db), 2)
-        self.assertTrue(all(a.card_class == "WARRIOR" for a in db))
-        self.assertAlmostEqual(sum(a.prior for a in db), 1.0, places=6)
 
     def test_mirror_winrate_is_near_half_for_same_weights(self) -> None:
         w = dict(learn.DEFAULT_WEIGHTS)

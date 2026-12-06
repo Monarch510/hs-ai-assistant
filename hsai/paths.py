@@ -45,17 +45,18 @@ META_DIR = DATA_DIR / "meta"
 META_BACKUP_DIR = DATA_DIR / "meta_backup"
 # 老格式（单文件）。只在迁移时读一次，之后改名留档。
 META_JSON = DATA_DIR / "meta.json"
-OUR_DECK_JSON = DATA_DIR / "our_deck.json"          # deck mine 登记的自己卡组
+# 卡组一文件一卡组：mine_ = 手录，log_ = Decks.log 同步
+DECKS_DIR = DATA_DIR / "decks"
+# 老的单文件卡组，只在 load_all / migrate_legacy 里读一次，之后改名留档
+OUR_DECK_JSON = DATA_DIR / "our_deck.json"
 
 # 引擎认不出的牌：局末追加一行（牌名 + 卡面全文），攒着等人工过一遍。
 # 只记录不改 effects.json —— 运行时自动补规则会让「哪局哪条」查不清。
 EFFECTS_PENDING_JSONL = DATA_DIR / "effects_pending.jsonl"
 
-OBSERVATIONS_JSONL = DATA_DIR / "observations.jsonl"   # 每局的职业/已见牌/胜负
 GAMES_JSONL = DATA_DIR / "games.jsonl"                 # 完整对局记录
 LAST_REVIEW_JSON = DATA_DIR / "last_review.json"       # 上一局复盘（窗口收起时显示）
 ADVICE_LOG_JSONL = DATA_DIR / "advice_log.jsonl"       # 发出去的每条建议
-ADVICE_FEEDBACK_JSONL = DATA_DIR / "advice_feedback.jsonl"  # 「不赞同」回合的 AI 复盘
 
 LESSONS_JSONL = DATA_DIR / "lessons.jsonl"          # AI 总结的教训（带对局标签）
 CASES_JSONL = DATA_DIR / "cases.jsonl"              # 具体局面 → 打法 → 结果
@@ -71,6 +72,9 @@ MULLIGAN_WEIGHTS_JSON = DATA_DIR / "mulligan_weights.json"
 # 动态标签权重的局外覆盖表（缺/坏文件由调用方降级成空表）
 # 格式：{"weights": {...}, "mulligan_scale": 3.0, "play_scale": 1.0}
 TAG_WEIGHTS_JSON = DATA_DIR / "tag_weights.json"
+# card_score 单卡分的强度旋钮，单独放：不混进被测试钉死的 policy/mulligan 权重表
+# 格式：{"weights": {"card_power_scale": 1.0}}
+CARD_POWER_JSON = DATA_DIR / "card_power.json"
 
 AI_CONFIG_JSON = DATA_DIR / "ai.json"               # 可能含 key，绝不入库
 WINDOW_JSON = DATA_DIR / "window.json"              # 窗口位置/透明度/字号/折叠
