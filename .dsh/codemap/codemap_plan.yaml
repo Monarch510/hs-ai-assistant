@@ -1,0 +1,81 @@
+version: 1
+codemap:
+  template: architecture
+  audience: engineering
+  notes:
+    - text: "文档由 dsh-plugin-codemap 自动生成，请以源码为准。"
+    - text: "所有结论都带有 path:line 形式的源码引用，可据此核对原文。"
+    - text: "页面结构基于「architecture」模板规划，可直接编辑 codemap_plan.yaml 调整。"
+  documents:
+    - id: overview
+      title: "项目概览"
+      goal: "说明这个仓库解决什么问题、主要由哪些技术组成。"
+      hints:
+        - "说明仓库解决的问题与面向的使用场景"
+        - "概括主要技术组成与运行入口"
+    - id: concepts
+      title: "核心概念与领域模型"
+      goal: "梳理仓库中的核心概念、实体与它们的关系。"
+      parent: overview
+      hints:
+        - "列出核心实体与关键术语"
+        - "说明概念之间的依赖与包含关系"
+    - id: architecture
+      title: "技术架构总览"
+      goal: "解释仓库的分层结构、模块依赖与关键技术选型。"
+      parent: overview
+      hints:
+        - "说明分层结构与依赖方向"
+        - "解释关键技术选型及其取舍"
+    - id: modules
+      title: "目录结构与模块地图"
+      goal: "逐个说明顶层目录与核心模块的职责边界。"
+      parent: architecture
+      hints:
+        - "逐个说明顶层目录的职责"
+        - "标注核心模块的入口文件"
+    - id: config
+      title: "配置与环境变量"
+      goal: "列出配置项、环境变量及其默认值与影响范围。"
+      parent: architecture
+      hints:
+        - "列出配置项与环境变量"
+        - "说明默认值与影响范围"
+    - id: build
+      title: "构建、运行与测试"
+      goal: "说明依赖安装、构建命令、运行方式与测试入口。"
+      parent: overview
+      hints:
+        - "说明依赖安装与构建命令"
+        - "标注运行方式与测试入口"
+    - id: flows
+      title: "端到端核心链路"
+      goal: "串起从入口到主要输出的端到端流程。"
+      parent: architecture
+      hints:
+        - "串起从入口到主要输出的链路"
+        - "标注链路上的关键模块与调用点"
+    - id: open-questions
+      title: "当前边界与待补充事项"
+      goal: "记录实现边界、已知缺口与需要人工确认的问题。"
+      parent: overview
+      hints:
+        - "记录实现边界与已知缺口"
+        - "列出需要人工确认的问题"
+    - id: module-hsai
+      title: "模块：hsai"
+      goal: "说明 hsai 模块的职责、关键文件、对外接口与依赖关系。"
+      parent: architecture
+      hints:
+        - "说明这个模块负责什么、边界在哪里"
+        - "列出关键文件与对外符号"
+    - id: module-tools
+      title: "模块：tools"
+      goal: "说明 tools 模块的职责、关键文件、对外接口与依赖关系。"
+      parent: architecture
+      hints:
+        - "说明这个模块负责什么、边界在哪里"
+        - "列出关键文件与对外符号"
+knowledgecard:
+  notes:
+    - text: "知识卡片用于向 Agent 快速提供高密度的项目背景与约定。"

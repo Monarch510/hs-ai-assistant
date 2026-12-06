@@ -30,7 +30,7 @@ python -m unittest discover -s tests   # 全量测试（改完必须全绿）
 两扇窗**各自能拖动**，位置分别记在 `window.json` 的 `x/y`、`right_x/right_y`。
 右键菜单调透明度、字号、收起；`F8` 全局显隐；不在对局时缩成细条并显示上一局复盘。
 
-> 改动界面前先看 [docs/AGENTS.md](docs/AGENTS.md) 的「代码地图」和 [PITFALLS.md](docs/PITFALLS.md)：
+> 改动界面前先看 [docs/CODE_MAP.md](docs/CODE_MAP.md)（门面约定与坑）和 [PITFALLS.md](docs/PITFALLS.md)：
 > `ui*.py` 是门面 + Mixin 拆分，`board_from_state` 有源码切片断言，改错地方会静默失效。
 
 ---
@@ -118,7 +118,8 @@ python -m unittest discover tests -p "test_[!s]*.py"   # 跳过较慢的自对�
 
 ## 文档导航
 
-- [docs/AGENTS.md](docs/AGENTS.md) — 项目约定、完整代码地图、AI 复盘的两条产出路径
+- [docs/CODE_MAP.md](docs/CODE_MAP.md) — 项目硬知识：门面与拆模块约定、不变量、坑、数据文件表（文件清单/分层导航用 CodeMap 插件）
+- [docs/AGENTS.md](docs/AGENTS.md) — 项目约定、AI 复盘的两条产出路径
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md) — 项目额外硬约束
 - [docs/PITFALLS.md](docs/PITFALLS.md) — 踩过的坑，改代码前按关键字查
 

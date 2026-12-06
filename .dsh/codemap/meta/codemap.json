@@ -1,0 +1,1606 @@
+{
+  "schemaVersion": 1,
+  "generator": {
+    "name": "dsh-plugin-codemap",
+    "version": "0.12.1"
+  },
+  "repo": {
+    "head": "9c22783f8efe2ec2d5eacf984c82c11bbd850acf",
+    "branch": "main",
+    "dirty": false,
+    "fileCount": 319,
+    "loc": 31038,
+    "languages": {
+      "javascript": 2,
+      "json": 69,
+      "markdown": 31,
+      "other": 22,
+      "python": 191,
+      "text": 1,
+      "toml": 1,
+      "yaml": 2
+    }
+  },
+  "plan": {
+    "template": "architecture",
+    "audience": "engineering",
+    "pageCount": 10
+  },
+  "pages": [
+    {
+      "id": "overview",
+      "title": "项目概览",
+      "path": ".dsh/codemap/content/zh/00-overview/overview.md",
+      "parent": null,
+      "goal": "说明这个仓库解决什么问题、主要由哪些技术组成。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "pyproject.toml",
+          "tools/dsh-hsai-bridge/package.json",
+          "AGENTS.md",
+          "AUDIT_REPORT.md",
+          "CONTEXT.md",
+          "hsai/__init__.py",
+          "hsai/__main__.py",
+          "hsai/advisor.py",
+          "hsai/advisor_board_helpers.py",
+          "hsai/advisor_config.py",
+          "tests/_ui_support.py",
+          "tests/run_tests.py",
+          "tests/test_advice.py",
+          "tests/test_advisor_board.py",
+          "tests/test_ai_layer.py",
+          "tools/_audit_hits.py",
+          "tools/_check_regex.py",
+          "tools/_diff_effects.py",
+          "tools/_final_audit.py",
+          "tools/_probe_effects.py"
+        ],
+        "symbols": [
+          "board_from_state",
+          "_view_max_attacks",
+          "_load_json",
+          "_tmp_dir",
+          "_mkdir_open",
+          "_state",
+          "_state_with_weapon",
+          "DecisionParseTest",
+          "clean",
+          "parse_with",
+          "_by_hand_order",
+          "_attacks_left"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:83b0ea3ecfa1f527bac5b9053de5393aa0f3c2b9895cc365fd8fc9ba5911e78d",
+        "output": "sha256:63ed7114fabc3620a57a0272fe2334dd0bb217f8f5bc07fd3ae27dcd7be6c8ef"
+      },
+      "citations": [
+        {
+          "path": "pyproject.toml",
+          "startLine": 1,
+          "endLine": 46
+        },
+        {
+          "path": "tools/dsh-hsai-bridge/package.json",
+          "startLine": 1,
+          "endLine": 31
+        },
+        {
+          "path": "AGENTS.md",
+          "startLine": 1,
+          "endLine": 102
+        },
+        {
+          "path": "AUDIT_REPORT.md",
+          "startLine": 1,
+          "endLine": 128
+        },
+        {
+          "path": "CONTEXT.md",
+          "startLine": 1,
+          "endLine": 41
+        },
+        {
+          "path": "hsai/__init__.py",
+          "startLine": 1,
+          "endLine": 9
+        },
+        {
+          "path": "hsai/__main__.py",
+          "startLine": 1,
+          "endLine": 3
+        },
+        {
+          "path": "hsai/advisor.py",
+          "startLine": 57,
+          "endLine": 188
+        },
+        {
+          "path": "hsai/advisor_board_helpers.py",
+          "startLine": 23,
+          "endLine": 28
+        },
+        {
+          "path": "hsai/advisor_config.py",
+          "startLine": 14,
+          "endLine": 19
+        },
+        {
+          "path": "tests/_ui_support.py",
+          "startLine": 23,
+          "endLine": 28
+        },
+        {
+          "path": "tests/run_tests.py",
+          "startLine": 43,
+          "endLine": 46
+        },
+        {
+          "path": "hsai/advisor.py",
+          "startLine": 189,
+          "endLine": 206
+        },
+        {
+          "path": "hsai/advisor_board_helpers.py",
+          "startLine": 29,
+          "endLine": 41
+        },
+        {
+          "path": "hsai/advisor_config.py",
+          "startLine": 20,
+          "endLine": 20
+        },
+        {
+          "path": "tests/_ui_support.py",
+          "startLine": 29,
+          "endLine": 31
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "concepts",
+      "title": "核心概念与领域模型",
+      "path": ".dsh/codemap/content/zh/10-architecture/concepts.md",
+      "parent": "overview",
+      "goal": "梳理仓库中的核心概念、实体与它们的关系。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "AGENTS.md",
+          "AUDIT_REPORT.md",
+          "hsai/advisor.py",
+          "hsai/advisor_board_helpers.py",
+          "hsai/advisor_config.py",
+          "hsai/ai.py",
+          "hsai/card_score.py",
+          "tests/test_advice.py",
+          "tests/test_advisor_board.py",
+          "tests/test_ai_layer.py",
+          "tests/test_audit_fixes_engine.py",
+          "tests/test_audit_fixes_round3.py",
+          "tools/_diff_effects.py",
+          "tools/_final_audit.py",
+          "tools/_probe_effects.py",
+          "tools/preview_layout.py",
+          "tools/tags_audit.py"
+        ],
+        "symbols": [
+          "board_from_state",
+          "_view_max_attacks",
+          "_load_json",
+          "load_config",
+          "_time_of",
+          "_state",
+          "_state_with_weapon",
+          "DecisionParseTest",
+          "_board",
+          "_snap_r3",
+          "parse_with",
+          "clean"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:7ce75051b57f09f265ac288b89d0e11be995296c42e1a7449cb18cc717ad3eee",
+        "output": "sha256:3f9c15369d69ab0c254e05b9b415fc0d2745f11ace7132d51c75ce2a0a7e8595"
+      },
+      "citations": [
+        {
+          "path": "AGENTS.md",
+          "startLine": 1,
+          "endLine": 102
+        },
+        {
+          "path": "AUDIT_REPORT.md",
+          "startLine": 1,
+          "endLine": 128
+        },
+        {
+          "path": "hsai/advisor.py",
+          "startLine": 57,
+          "endLine": 188
+        },
+        {
+          "path": "hsai/advisor_board_helpers.py",
+          "startLine": 23,
+          "endLine": 28
+        },
+        {
+          "path": "hsai/advisor_config.py",
+          "startLine": 14,
+          "endLine": 19
+        },
+        {
+          "path": "hsai/ai.py",
+          "startLine": 45,
+          "endLine": 45
+        },
+        {
+          "path": "hsai/card_score.py",
+          "startLine": 41,
+          "endLine": 49
+        },
+        {
+          "path": "tests/test_advice.py",
+          "startLine": 26,
+          "endLine": 68
+        },
+        {
+          "path": "tests/test_advisor_board.py",
+          "startLine": 19,
+          "endLine": 32
+        },
+        {
+          "path": "tests/test_ai_layer.py",
+          "startLine": 12,
+          "endLine": 28
+        },
+        {
+          "path": "tests/test_audit_fixes_engine.py",
+          "startLine": 42,
+          "endLine": 45
+        },
+        {
+          "path": "tests/test_audit_fixes_round3.py",
+          "startLine": 40,
+          "endLine": 53
+        },
+        {
+          "path": "hsai/ai.py",
+          "startLine": 37,
+          "endLine": 48
+        },
+        {
+          "path": "hsai/advisor.py",
+          "startLine": 189,
+          "endLine": 206
+        },
+        {
+          "path": "hsai/advisor_board_helpers.py",
+          "startLine": 29,
+          "endLine": 41
+        },
+        {
+          "path": "hsai/advisor_config.py",
+          "startLine": 20,
+          "endLine": 20
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "architecture",
+      "title": "技术架构总览",
+      "path": ".dsh/codemap/content/zh/10-architecture/architecture.md",
+      "parent": "overview",
+      "goal": "解释仓库的分层结构、模块依赖与关键技术选型。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "hsai/ai.py",
+          "hsai/card_score.py",
+          "hsai/cards.py",
+          "hsai/cli.py",
+          "hsai/cli_boot.py",
+          "hsai/cli_cards.py",
+          "tests/test_audit_fixes_engine.py",
+          "tests/test_audit_fixes_round3.py",
+          "tests/test_audit_fixes_round7.py",
+          "tests/test_audit_round10_state.py",
+          "tests/test_audit_round11_engine.py",
+          "tests/test_audit_round12_ui.py",
+          "tools/preview_layout.py",
+          "tools/tags_audit.py",
+          "tools/_audit_hits.py",
+          "tools/_check_regex.py",
+          "tools/_diff_effects.py",
+          "tools/_final_audit.py"
+        ],
+        "symbols": [
+          "load_config",
+          "_time_of",
+          "windfury_attacks",
+          "main",
+          "_ensure_console",
+          "cmd_cards",
+          "_board",
+          "_snap_r3",
+          "StubToplevelTest",
+          "MaxResourcesTest",
+          "_snap",
+          "section"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:0f08e9a3264ff423ce1b48ef8f669202e7d855787a6c42d9a13d59a1036dbcfb",
+        "output": "sha256:2bfcf08d78aee00098fb48b163d27d56db8fb50b59de08aebdb0853c94b4ee7d"
+      },
+      "citations": [
+        {
+          "path": "hsai/ai.py",
+          "startLine": 45,
+          "endLine": 45
+        },
+        {
+          "path": "hsai/card_score.py",
+          "startLine": 41,
+          "endLine": 49
+        },
+        {
+          "path": "hsai/cards.py",
+          "startLine": 73,
+          "endLine": 138
+        },
+        {
+          "path": "hsai/cli.py",
+          "startLine": 30,
+          "endLine": 30
+        },
+        {
+          "path": "hsai/cli_boot.py",
+          "startLine": 18,
+          "endLine": 42
+        },
+        {
+          "path": "hsai/cli_cards.py",
+          "startLine": 11,
+          "endLine": 25
+        },
+        {
+          "path": "tests/test_audit_fixes_engine.py",
+          "startLine": 42,
+          "endLine": 45
+        },
+        {
+          "path": "tests/test_audit_fixes_round3.py",
+          "startLine": 40,
+          "endLine": 53
+        },
+        {
+          "path": "tests/test_audit_fixes_round7.py",
+          "startLine": 23,
+          "endLine": 35
+        },
+        {
+          "path": "tests/test_audit_round10_state.py",
+          "startLine": 18,
+          "endLine": 42
+        },
+        {
+          "path": "tests/test_audit_round11_engine.py",
+          "startLine": 13,
+          "endLine": 16
+        },
+        {
+          "path": "tests/test_audit_round12_ui.py",
+          "startLine": 27,
+          "endLine": 53
+        },
+        {
+          "path": "hsai/ai.py",
+          "startLine": 37,
+          "endLine": 48
+        },
+        {
+          "path": "hsai/card_score.py",
+          "startLine": 50,
+          "endLine": 64
+        },
+        {
+          "path": "hsai/cards.py",
+          "startLine": 96,
+          "endLine": 98
+        },
+        {
+          "path": "hsai/cli_boot.py",
+          "startLine": 43,
+          "endLine": 50
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "modules",
+      "title": "目录结构与模块地图",
+      "path": ".dsh/codemap/content/zh/10-architecture/modules.md",
+      "parent": "architecture",
+      "goal": "逐个说明顶层目录与核心模块的职责边界。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "hsai/cli.py",
+          "hsai/cli_boot.py",
+          "hsai/cli_cards.py",
+          "hsai/cli_deck.py",
+          "hsai/cli_learn.py",
+          "hsai/cli_live.py",
+          "hsai/cli_meta.py",
+          "hsai/cli_mulligan.py",
+          "tests/test_audit_round10_state.py",
+          "tests/test_audit_round11_engine.py",
+          "tests/test_audit_round12_ui.py",
+          "tests/test_audit_round13_hygiene.py",
+          "tests/test_audit_round14.py",
+          "tests/test_audit_round4_contracts.py",
+          "tests/test_audit_round4_data.py",
+          "tests/test_audit_round4_engine.py",
+          "tools/_check_regex.py",
+          "tools/_diff_effects.py",
+          "tools/_final_audit.py",
+          "tools/_probe_effects.py",
+          "tools/preview_layout.py",
+          "tools/tags_audit.py",
+          "tools/_audit_hits.py"
+        ],
+        "symbols": [
+          "main",
+          "_ensure_console",
+          "cmd_cards",
+          "_deck_from_code",
+          "cmd_learn",
+          "cmd_replay",
+          "cmd_meta",
+          "cmd_mulligan",
+          "MaxResourcesTest",
+          "_board",
+          "_snap",
+          "WeightsAtomicWriteTest"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:dbb76fb72afcb61e5e3a48e0f6e3df36454e65ec117c4ef27ce549e173a61496",
+        "output": "sha256:0cfd5a934d48ddea109838b24912e6188de696ea18a81fb9b9807275142a105d"
+      },
+      "citations": [
+        {
+          "path": "hsai/cli.py",
+          "startLine": 30,
+          "endLine": 30
+        },
+        {
+          "path": "hsai/cli_boot.py",
+          "startLine": 18,
+          "endLine": 42
+        },
+        {
+          "path": "hsai/cli_cards.py",
+          "startLine": 11,
+          "endLine": 25
+        },
+        {
+          "path": "hsai/cli_deck.py",
+          "startLine": 17,
+          "endLine": 32
+        },
+        {
+          "path": "hsai/cli_learn.py",
+          "startLine": 13,
+          "endLine": 13
+        },
+        {
+          "path": "hsai/cli_live.py",
+          "startLine": 15,
+          "endLine": 27
+        },
+        {
+          "path": "hsai/cli_meta.py",
+          "startLine": 17,
+          "endLine": 64
+        },
+        {
+          "path": "hsai/cli_mulligan.py",
+          "startLine": 13,
+          "endLine": 13
+        },
+        {
+          "path": "tests/test_audit_round10_state.py",
+          "startLine": 18,
+          "endLine": 42
+        },
+        {
+          "path": "tests/test_audit_round11_engine.py",
+          "startLine": 13,
+          "endLine": 16
+        },
+        {
+          "path": "tests/test_audit_round12_ui.py",
+          "startLine": 27,
+          "endLine": 53
+        },
+        {
+          "path": "tests/test_audit_round13_hygiene.py",
+          "startLine": 18,
+          "endLine": 44
+        },
+        {
+          "path": "hsai/cli_boot.py",
+          "startLine": 43,
+          "endLine": 50
+        },
+        {
+          "path": "hsai/cli_cards.py",
+          "startLine": 26,
+          "endLine": 26
+        },
+        {
+          "path": "hsai/cli_deck.py",
+          "startLine": 33,
+          "endLine": 33
+        },
+        {
+          "path": "hsai/cli_live.py",
+          "startLine": 28,
+          "endLine": 53
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "config",
+      "title": "配置与环境变量",
+      "path": ".dsh/codemap/content/zh/10-architecture/config.md",
+      "parent": "architecture",
+      "goal": "列出配置项、环境变量及其默认值与影响范围。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "hsai/ai.py",
+          "hsai/dsh_bridge.py",
+          "hsai/logwatch.py",
+          "hsai/cli_mulligan.py",
+          "hsai/cli_review.py",
+          "hsai/cli_setup_log.py",
+          "tests/test_audit_round4_engine.py",
+          "tests/test_audit_round4_state.py",
+          "tests/test_audit_round4_ui.py"
+        ],
+        "symbols": [
+          "load_config",
+          "cli_path",
+          "_powershell",
+          "cmd_mulligan",
+          "cmd_review",
+          "cmd_setup_log",
+          "_board",
+          "_log",
+          "_snap",
+          "enabled",
+          "queue_request",
+          "running_hearthstone_dir"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:1d88240dd8b9bdf1e2824586263dea96b18ac389247b6aff99191060a344f93f",
+        "output": "sha256:35032a02d8a5bd5d301fded9944b990721a04c934e70535f4bbda58589f9f864"
+      },
+      "citations": [
+        {
+          "path": "hsai/ai.py",
+          "startLine": 45,
+          "endLine": 45
+        },
+        {
+          "path": "hsai/dsh_bridge.py",
+          "startLine": 32,
+          "endLine": 32
+        },
+        {
+          "path": "hsai/logwatch.py",
+          "startLine": 116,
+          "endLine": 116
+        },
+        {
+          "path": "hsai/cli_mulligan.py",
+          "startLine": 13,
+          "endLine": 13
+        },
+        {
+          "path": "hsai/cli_review.py",
+          "startLine": 8,
+          "endLine": 8
+        },
+        {
+          "path": "hsai/cli_setup_log.py",
+          "startLine": 9,
+          "endLine": 9
+        },
+        {
+          "path": "tests/test_audit_round4_engine.py",
+          "startLine": 22,
+          "endLine": 25
+        },
+        {
+          "path": "tests/test_audit_round4_state.py",
+          "startLine": 21,
+          "endLine": 24
+        },
+        {
+          "path": "tests/test_audit_round4_ui.py",
+          "startLine": 39,
+          "endLine": 44
+        },
+        {
+          "path": "hsai/dsh_bridge.py",
+          "startLine": 39,
+          "endLine": 39
+        },
+        {
+          "path": "hsai/logwatch.py",
+          "startLine": 117,
+          "endLine": 117
+        },
+        {
+          "path": "hsai/ai.py",
+          "startLine": 37,
+          "endLine": 48
+        },
+        {
+          "path": "tests/test_audit_round4_engine.py",
+          "startLine": 26,
+          "endLine": 29
+        },
+        {
+          "path": "tests/test_audit_round4_state.py",
+          "startLine": 25,
+          "endLine": 29
+        },
+        {
+          "path": "tests/test_audit_round4_ui.py",
+          "startLine": 45,
+          "endLine": 73
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "build",
+      "title": "构建、运行与测试",
+      "path": ".dsh/codemap/content/zh/20-operations/build.md",
+      "parent": "overview",
+      "goal": "说明依赖安装、构建命令、运行方式与测试入口。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "pyproject.toml",
+          "tools/dsh-hsai-bridge/package.json",
+          "hsai/cli_deck.py",
+          "hsai/cli_learn.py",
+          "hsai/cli_live.py",
+          "hsai/cli_meta.py",
+          "tests/test_audit_round13_hygiene.py",
+          "tests/test_audit_round14.py",
+          "tests/test_audit_round4_contracts.py",
+          "tests/test_audit_round4_data.py",
+          "tools/_probe_effects.py",
+          "tools/preview_layout.py",
+          "tools/tags_audit.py",
+          "tools/_audit_hits.py"
+        ],
+        "symbols": [
+          "_deck_from_code",
+          "cmd_learn",
+          "cmd_replay",
+          "cmd_meta",
+          "WeightsAtomicWriteTest",
+          "_card",
+          "AuditRound4Contracts",
+          "TuningsGameIdTest",
+          "section",
+          "tags_path",
+          "clean",
+          "cmd_deck"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:2808f60a8fc200442b85d577213e91621b0bb4204c8fb2bb22d70053e0beaf55",
+        "output": "sha256:9eae0c432df01ebd87b752134c01b4ffb13d70627034ef387b6c4918e664648f"
+      },
+      "citations": [
+        {
+          "path": "pyproject.toml",
+          "startLine": 1,
+          "endLine": 46
+        },
+        {
+          "path": "tools/dsh-hsai-bridge/package.json",
+          "startLine": 1,
+          "endLine": 31
+        },
+        {
+          "path": "hsai/cli_deck.py",
+          "startLine": 17,
+          "endLine": 32
+        },
+        {
+          "path": "hsai/cli_learn.py",
+          "startLine": 13,
+          "endLine": 13
+        },
+        {
+          "path": "hsai/cli_live.py",
+          "startLine": 15,
+          "endLine": 27
+        },
+        {
+          "path": "hsai/cli_meta.py",
+          "startLine": 17,
+          "endLine": 64
+        },
+        {
+          "path": "tests/test_audit_round13_hygiene.py",
+          "startLine": 18,
+          "endLine": 44
+        },
+        {
+          "path": "tests/test_audit_round14.py",
+          "startLine": 17,
+          "endLine": 23
+        },
+        {
+          "path": "tests/test_audit_round4_contracts.py",
+          "startLine": 28,
+          "endLine": 50
+        },
+        {
+          "path": "tests/test_audit_round4_data.py",
+          "startLine": 29,
+          "endLine": 78
+        },
+        {
+          "path": "tools/_probe_effects.py",
+          "startLine": 1,
+          "endLine": 37
+        },
+        {
+          "path": "tools/preview_layout.py",
+          "startLine": 22,
+          "endLine": 35
+        },
+        {
+          "path": "hsai/cli_deck.py",
+          "startLine": 33,
+          "endLine": 33
+        },
+        {
+          "path": "hsai/cli_live.py",
+          "startLine": 28,
+          "endLine": 53
+        },
+        {
+          "path": "hsai/cli_meta.py",
+          "startLine": 65,
+          "endLine": 88
+        },
+        {
+          "path": "tests/test_audit_round13_hygiene.py",
+          "startLine": 19,
+          "endLine": 32
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "flows",
+      "title": "端到端核心链路",
+      "path": ".dsh/codemap/content/zh/20-flows/flows.md",
+      "parent": "architecture",
+      "goal": "串起从入口到主要输出的端到端流程。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "hsai/advisor_board_helpers.py",
+          "hsai/advisor_config.py",
+          "hsai/ai.py",
+          "hsai/card_score.py",
+          "hsai/cards.py",
+          "hsai/cli.py",
+          "tests/test_advisor_board.py",
+          "tests/test_ai_layer.py",
+          "tests/test_audit_fixes_engine.py",
+          "tests/test_audit_fixes_round3.py",
+          "tests/test_audit_fixes_round7.py",
+          "tests/test_audit_round10_state.py",
+          "tools/_final_audit.py",
+          "tools/_probe_effects.py",
+          "tools/preview_layout.py",
+          "tools/tags_audit.py",
+          "tools/_audit_hits.py",
+          "tools/_check_regex.py"
+        ],
+        "symbols": [
+          "_view_max_attacks",
+          "_load_json",
+          "load_config",
+          "_time_of",
+          "windfury_attacks",
+          "main",
+          "_state_with_weapon",
+          "DecisionParseTest",
+          "_board",
+          "_snap_r3",
+          "StubToplevelTest",
+          "MaxResourcesTest"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:15539f802ff97cc21084eb6f5ee7b480e1c3f519873bf85239c7ff1360b9dbfb",
+        "output": "sha256:3ffb0fca0e92fe8222bc0fb45369a639dbf901cfa84b630cfe7657efab0dd727"
+      },
+      "citations": [
+        {
+          "path": "hsai/advisor_board_helpers.py",
+          "startLine": 23,
+          "endLine": 28
+        },
+        {
+          "path": "hsai/advisor_config.py",
+          "startLine": 14,
+          "endLine": 19
+        },
+        {
+          "path": "hsai/ai.py",
+          "startLine": 45,
+          "endLine": 45
+        },
+        {
+          "path": "hsai/card_score.py",
+          "startLine": 41,
+          "endLine": 49
+        },
+        {
+          "path": "hsai/cards.py",
+          "startLine": 73,
+          "endLine": 138
+        },
+        {
+          "path": "hsai/cli.py",
+          "startLine": 30,
+          "endLine": 30
+        },
+        {
+          "path": "tests/test_advisor_board.py",
+          "startLine": 19,
+          "endLine": 32
+        },
+        {
+          "path": "tests/test_ai_layer.py",
+          "startLine": 12,
+          "endLine": 28
+        },
+        {
+          "path": "tests/test_audit_fixes_engine.py",
+          "startLine": 42,
+          "endLine": 45
+        },
+        {
+          "path": "tests/test_audit_fixes_round3.py",
+          "startLine": 40,
+          "endLine": 53
+        },
+        {
+          "path": "tests/test_audit_fixes_round7.py",
+          "startLine": 23,
+          "endLine": 35
+        },
+        {
+          "path": "tests/test_audit_round10_state.py",
+          "startLine": 18,
+          "endLine": 42
+        },
+        {
+          "path": "hsai/ai.py",
+          "startLine": 37,
+          "endLine": 48
+        },
+        {
+          "path": "hsai/advisor_board_helpers.py",
+          "startLine": 29,
+          "endLine": 41
+        },
+        {
+          "path": "hsai/advisor_config.py",
+          "startLine": 20,
+          "endLine": 20
+        },
+        {
+          "path": "hsai/card_score.py",
+          "startLine": 50,
+          "endLine": 64
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "open-questions",
+      "title": "当前边界与待补充事项",
+      "path": ".dsh/codemap/content/zh/30-notes/open-questions.md",
+      "parent": "overview",
+      "goal": "记录实现边界、已知缺口与需要人工确认的问题。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "AGENTS.md",
+          "AUDIT_REPORT.md",
+          "pyproject.toml",
+          "tools/dsh-hsai-bridge/package.json",
+          "hsai/cli_live.py",
+          "hsai/cli_meta.py",
+          "hsai/cli_mulligan.py",
+          "hsai/cli_review.py",
+          "hsai/cli_setup_log.py",
+          "tests/test_audit_round4_contracts.py",
+          "tests/test_audit_round4_data.py",
+          "tests/test_audit_round4_engine.py",
+          "tests/test_audit_round4_state.py",
+          "tests/test_audit_round4_ui.py",
+          "tools/tags_audit.py",
+          "tools/_audit_hits.py",
+          "tools/_check_regex.py",
+          "tools/_diff_effects.py",
+          "tools/_final_audit.py"
+        ],
+        "symbols": [
+          "cmd_replay",
+          "cmd_meta",
+          "cmd_mulligan",
+          "cmd_review",
+          "cmd_setup_log",
+          "AuditRound4Contracts",
+          "TuningsGameIdTest",
+          "_board",
+          "_log",
+          "_snap",
+          "tags_path",
+          "clean"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:dac21bb3bee063c2c6f75573e50ea98ba798b237bd781fa93b3ceb72565d17b0",
+        "output": "sha256:b129ad06bafef6c7496b4e7f25673f1739fecf68ea44c059fdfc0f5e49c95a7b"
+      },
+      "citations": [
+        {
+          "path": "pyproject.toml",
+          "startLine": 1,
+          "endLine": 46
+        },
+        {
+          "path": "tools/dsh-hsai-bridge/package.json",
+          "startLine": 1,
+          "endLine": 31
+        },
+        {
+          "path": "AGENTS.md",
+          "startLine": 1,
+          "endLine": 102
+        },
+        {
+          "path": "AUDIT_REPORT.md",
+          "startLine": 1,
+          "endLine": 128
+        },
+        {
+          "path": "hsai/cli_live.py",
+          "startLine": 15,
+          "endLine": 27
+        },
+        {
+          "path": "hsai/cli_meta.py",
+          "startLine": 17,
+          "endLine": 64
+        },
+        {
+          "path": "hsai/cli_mulligan.py",
+          "startLine": 13,
+          "endLine": 13
+        },
+        {
+          "path": "hsai/cli_review.py",
+          "startLine": 8,
+          "endLine": 8
+        },
+        {
+          "path": "hsai/cli_setup_log.py",
+          "startLine": 9,
+          "endLine": 9
+        },
+        {
+          "path": "tests/test_audit_round4_contracts.py",
+          "startLine": 28,
+          "endLine": 50
+        },
+        {
+          "path": "tests/test_audit_round4_data.py",
+          "startLine": 29,
+          "endLine": 78
+        },
+        {
+          "path": "tests/test_audit_round4_engine.py",
+          "startLine": 22,
+          "endLine": 25
+        },
+        {
+          "path": "hsai/cli_live.py",
+          "startLine": 28,
+          "endLine": 53
+        },
+        {
+          "path": "hsai/cli_meta.py",
+          "startLine": 65,
+          "endLine": 88
+        },
+        {
+          "path": "tests/test_audit_round4_contracts.py",
+          "startLine": 29,
+          "endLine": 36
+        },
+        {
+          "path": "tests/test_audit_round4_data.py",
+          "startLine": 30,
+          "endLine": 36
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "module-hsai",
+      "title": "模块：hsai",
+      "path": ".dsh/codemap/content/zh/10-architecture/module-hsai.md",
+      "parent": "architecture",
+      "goal": "说明 hsai 模块的职责、关键文件、对外接口与依赖关系。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "hsai/tag_rules.py",
+          "hsai/state.py",
+          "hsai/ui.py",
+          "hsai/cards.py",
+          "hsai/ui_render.py",
+          "hsai/advisor.py",
+          "hsai/ai.py",
+          "hsai/decks.py",
+          "hsai/model_units.py",
+          "hsai/infer.py"
+        ],
+        "symbols": [
+          "plain_text",
+          "_attacks_limit",
+          "_acquire_single_instance",
+          "windfury_attacks",
+          "_num",
+          "board_from_state",
+          "load_config",
+          "find_decks_log",
+          "summon_random_minion",
+          "DeckPredictor",
+          "_clauses",
+          "replay_log_text"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:7c90769b29584defc73e2e05d8723fbe0a387f56148c2e611538801eb2dc588f",
+        "output": "sha256:b204db2efd23374241ae120d04eb1f20248823af5a5f942a407f4f4111aaa59c"
+      },
+      "citations": [
+        {
+          "path": "hsai/tag_rules.py",
+          "startLine": 42,
+          "endLine": 51
+        },
+        {
+          "path": "hsai/state.py",
+          "startLine": 34,
+          "endLine": 43
+        },
+        {
+          "path": "hsai/ui.py",
+          "startLine": 60,
+          "endLine": 796
+        },
+        {
+          "path": "hsai/cards.py",
+          "startLine": 73,
+          "endLine": 138
+        },
+        {
+          "path": "hsai/ui_render.py",
+          "startLine": 34,
+          "endLine": 37
+        },
+        {
+          "path": "hsai/advisor.py",
+          "startLine": 57,
+          "endLine": 188
+        },
+        {
+          "path": "hsai/ai.py",
+          "startLine": 45,
+          "endLine": 45
+        },
+        {
+          "path": "hsai/decks.py",
+          "startLine": 37,
+          "endLine": 71
+        },
+        {
+          "path": "hsai/model_units.py",
+          "startLine": 21,
+          "endLine": 92
+        },
+        {
+          "path": "hsai/infer.py",
+          "startLine": 47,
+          "endLine": 47
+        },
+        {
+          "path": "hsai/ai.py",
+          "startLine": 37,
+          "endLine": 48
+        },
+        {
+          "path": "hsai/tag_rules.py",
+          "startLine": 52,
+          "endLine": 54
+        },
+        {
+          "path": "hsai/state.py",
+          "startLine": 44,
+          "endLine": 1417
+        },
+        {
+          "path": "hsai/ui.py",
+          "startLine": 61,
+          "endLine": 173
+        },
+        {
+          "path": "hsai/cards.py",
+          "startLine": 96,
+          "endLine": 98
+        },
+        {
+          "path": "hsai/ui_render.py",
+          "startLine": 38,
+          "endLine": 48
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    },
+    {
+      "id": "module-tools",
+      "title": "模块：tools",
+      "path": ".dsh/codemap/content/zh/10-architecture/module-tools.md",
+      "parent": "architecture",
+      "goal": "说明 tools 模块的职责、关键文件、对外接口与依赖关系。",
+      "status": "fresh",
+      "sources": {
+        "globs": [],
+        "files": [
+          "tools/tags_audit.py",
+          "tools/preview_layout.py",
+          "tools/_audit_hits.py",
+          "tools/_diff_effects.py",
+          "tools/_final_audit.py",
+          "tools/_check_regex.py",
+          "tools/_probe_effects.py"
+        ],
+        "symbols": [
+          "tags_path",
+          "section",
+          "clean",
+          "parse_with",
+          "normalize_rows",
+          "line",
+          "sort_tags",
+          "main",
+          "clean_tags",
+          "scope_cards",
+          "type_distribution",
+          "tag_counts"
+        ],
+        "routes": [],
+        "configKeys": []
+      },
+      "hashes": {
+        "inputs": "sha256:4aa14962552242e0ed386ec7af9e647e3ca4c0f85d9280559521b31384773147",
+        "output": "sha256:511e933d55d73f9fa802b10d25889dd1d49932e3f9225b52e588d6b663423ad7"
+      },
+      "citations": [
+        {
+          "path": "tools/tags_audit.py",
+          "startLine": 50,
+          "endLine": 53
+        },
+        {
+          "path": "tools/preview_layout.py",
+          "startLine": 22,
+          "endLine": 35
+        },
+        {
+          "path": "tools/_audit_hits.py",
+          "startLine": 26,
+          "endLine": 29
+        },
+        {
+          "path": "tools/_diff_effects.py",
+          "startLine": 15,
+          "endLine": 36
+        },
+        {
+          "path": "tools/_final_audit.py",
+          "startLine": 18,
+          "endLine": 21
+        },
+        {
+          "path": "tools/_check_regex.py",
+          "startLine": 1,
+          "endLine": 56
+        },
+        {
+          "path": "tools/_probe_effects.py",
+          "startLine": 1,
+          "endLine": 37
+        },
+        {
+          "path": "tools/tags_audit.py",
+          "startLine": 54,
+          "endLine": 61
+        },
+        {
+          "path": "tools/preview_layout.py",
+          "startLine": 36,
+          "endLine": 41
+        }
+      ],
+      "confidence": "high",
+      "generatedAt": "2026-12-06T16:57:18.636Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "codemap-overview",
+      "title": "仓库速览",
+      "path": ".dsh/codemap/knowledge/zh/codemap-overview.md",
+      "tags": [
+        "repo",
+        "overview",
+        "architecture"
+      ],
+      "tag": "repo",
+      "summary": "仓库共 319 个文件（python 191、json 69、markdown 31、other 22、javascript 2、yaml 2、text 1、toml 1），规划了 10 个 Wiki 页面。所有结论都以 `path:line` 引用源码，需要精确行为时必须回到源码核对。",
+      "parent": null,
+      "scope": {
+        "kind": "repository",
+        "path": "."
+      },
+      "confidence": "medium",
+      "sources": [
+        ".agent-teams/archive/hsai-next-plan/inbox/captain.jsonl",
+        ".agent-teams/archive/hsai-next-plan/team.json",
+        ".agent-teams/retired-members.json",
+        ".github/workflows/ci.yml",
+        ".gitignore"
+      ]
+    },
+    {
+      "id": "card-module-hsai",
+      "title": "模块：hsai · 架构卡",
+      "path": ".dsh/codemap/knowledge/zh/card-module-hsai.md",
+      "tags": [
+        "架构",
+        "模块"
+      ],
+      "tag": "架构",
+      "summary": "说明 hsai 模块的职责、关键文件、对外接口与依赖关系。；关键文件 10 个；核心符号 plain_text、_attacks_limit、_acquire_single_instance、windfury_attacks、_num、board_from_state；改动该模块前先核对这张卡的边界与依赖。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "module",
+        "path": "hsai"
+      },
+      "confidence": "high",
+      "sources": [
+        "hsai/tag_rules.py",
+        "hsai/state.py",
+        "hsai/ui.py",
+        "hsai/cards.py",
+        "hsai/ui_render.py",
+        "hsai/advisor.py",
+        "hsai/ai.py",
+        "hsai/decks.py"
+      ]
+    },
+    {
+      "id": "card-module-tools",
+      "title": "模块：tools · 架构卡",
+      "path": ".dsh/codemap/knowledge/zh/card-module-tools.md",
+      "tags": [
+        "架构",
+        "模块"
+      ],
+      "tag": "架构",
+      "summary": "说明 tools 模块的职责、关键文件、对外接口与依赖关系。；关键文件 7 个；核心符号 tags_path、section、clean、parse_with、normalize_rows、line；改动该模块前先核对这张卡的边界与依赖。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "module",
+        "path": "tools"
+      },
+      "confidence": "high",
+      "sources": [
+        "tools/tags_audit.py",
+        "tools/preview_layout.py",
+        "tools/_audit_hits.py",
+        "tools/_diff_effects.py",
+        "tools/_final_audit.py",
+        "tools/_check_regex.py",
+        "tools/_probe_effects.py"
+      ]
+    },
+    {
+      "id": "card-00-overview",
+      "title": "概览要点",
+      "path": ".dsh/codemap/knowledge/zh/card-00-overview.md",
+      "tags": [
+        "概览",
+        "卡片"
+      ],
+      "tag": "概览",
+      "summary": "本卡汇总「概览」分区 1 个页面的要点：说明这个仓库解决什么问题、主要由哪些技术组成。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "section",
+        "path": "00-overview"
+      },
+      "confidence": "medium",
+      "sources": [
+        "pyproject.toml",
+        "tools/dsh-hsai-bridge/package.json",
+        "AGENTS.md",
+        "AUDIT_REPORT.md",
+        "CONTEXT.md",
+        "hsai/__init__.py",
+        "hsai/__main__.py",
+        "hsai/advisor.py"
+      ]
+    },
+    {
+      "id": "card-10-architecture",
+      "title": "架构要点",
+      "path": ".dsh/codemap/knowledge/zh/card-10-architecture.md",
+      "tags": [
+        "架构",
+        "卡片"
+      ],
+      "tag": "架构",
+      "summary": "本卡汇总「架构」分区 6 个页面的要点：梳理仓库中的核心概念、实体与它们的关系。；解释仓库的分层结构、模块依赖与关键技术选型。；逐个说明顶层目录与核心模块的职责边界。；列出配置项、环境变量及其默认值与影响范围。；说明 hsai 模块的职责、关键文件、对外接口与依赖关系。；说明 tools 模块的职责、关键文件、对外接口与依赖关系。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "section",
+        "path": "10-architecture"
+      },
+      "confidence": "medium",
+      "sources": [
+        "AGENTS.md",
+        "AUDIT_REPORT.md",
+        "hsai/advisor.py",
+        "hsai/advisor_board_helpers.py",
+        "hsai/advisor_config.py",
+        "hsai/ai.py",
+        "hsai/card_score.py",
+        "tests/test_advice.py"
+      ]
+    },
+    {
+      "id": "card-20-operations",
+      "title": "运维要点",
+      "path": ".dsh/codemap/knowledge/zh/card-20-operations.md",
+      "tags": [
+        "运维",
+        "卡片"
+      ],
+      "tag": "运维",
+      "summary": "本卡汇总「运维」分区 1 个页面的要点：说明依赖安装、构建命令、运行方式与测试入口。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "section",
+        "path": "20-operations"
+      },
+      "confidence": "medium",
+      "sources": [
+        "pyproject.toml",
+        "tools/dsh-hsai-bridge/package.json",
+        "hsai/cli_deck.py",
+        "hsai/cli_learn.py",
+        "hsai/cli_live.py",
+        "hsai/cli_meta.py",
+        "tests/test_audit_round13_hygiene.py",
+        "tests/test_audit_round14.py"
+      ]
+    },
+    {
+      "id": "card-20-flows",
+      "title": "流程要点",
+      "path": ".dsh/codemap/knowledge/zh/card-20-flows.md",
+      "tags": [
+        "流程",
+        "卡片"
+      ],
+      "tag": "流程",
+      "summary": "本卡汇总「流程」分区 1 个页面的要点：串起从入口到主要输出的端到端流程。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "section",
+        "path": "20-flows"
+      },
+      "confidence": "medium",
+      "sources": [
+        "hsai/advisor_board_helpers.py",
+        "hsai/advisor_config.py",
+        "hsai/ai.py",
+        "hsai/card_score.py",
+        "hsai/cards.py",
+        "hsai/cli.py",
+        "tests/test_advisor_board.py",
+        "tests/test_ai_layer.py"
+      ]
+    },
+    {
+      "id": "card-30-notes",
+      "title": "备注要点",
+      "path": ".dsh/codemap/knowledge/zh/card-30-notes.md",
+      "tags": [
+        "备注",
+        "卡片"
+      ],
+      "tag": "备注",
+      "summary": "本卡汇总「备注」分区 1 个页面的要点：记录实现边界、已知缺口与需要人工确认的问题。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "section",
+        "path": "30-notes"
+      },
+      "confidence": "medium",
+      "sources": [
+        "AGENTS.md",
+        "AUDIT_REPORT.md",
+        "pyproject.toml",
+        "tools/dsh-hsai-bridge/package.json",
+        "hsai/cli_live.py",
+        "hsai/cli_meta.py",
+        "hsai/cli_mulligan.py",
+        "hsai/cli_review.py"
+      ]
+    },
+    {
+      "id": "card-spec",
+      "title": "仓库规约",
+      "path": ".dsh/codemap/knowledge/zh/card-spec.md",
+      "tags": [
+        "规约",
+        "Spec"
+      ],
+      "tag": "规约",
+      "summary": "生成器为 dsh-plugin-codemap 0.12.1，模板「architecture」。所有页面必须带 path:line 引用，引用校验通过才标记 fresh。规划上限 10 页；语言分布：python 191、json 69、markdown 31、other 22、javascript 2、yaml 2、text 1、toml 1。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "spec",
+        "path": "."
+      },
+      "confidence": "high",
+      "sources": [
+        "codemap_plan.yaml"
+      ]
+    },
+    {
+      "id": "card-stack",
+      "title": "技术栈与入口",
+      "path": ".dsh/codemap/knowledge/zh/card-stack.md",
+      "tags": [
+        "技术栈",
+        "Stack"
+      ],
+      "tag": "技术栈",
+      "summary": "主要语言：python 191、json 69、markdown 31、other 22、javascript 2、yaml 2、text 1、toml 1。未发现显式运行时依赖。",
+      "parent": {
+        "id": "codemap-overview",
+        "title": "仓库速览"
+      },
+      "scope": {
+        "kind": "stack",
+        "path": "."
+      },
+      "confidence": "high",
+      "sources": [
+        "pyproject.toml",
+        "tools/dsh-hsai-bridge/package.json"
+      ]
+    }
+  ],
+  "stats": {
+    "modelCalls": 0,
+    "tokensIn": 0,
+    "tokensOut": 0,
+    "durationMs": 1137
+  },
+  "generatedAt": "2026-12-06T16:57:18.636Z"
+}

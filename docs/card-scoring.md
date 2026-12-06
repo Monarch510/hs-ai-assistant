@@ -102,7 +102,7 @@ AI 单局建议默认只读；大幅改权重仍走自对弈，不让 AI 一句�
 
 **修改**
 - `hsai/ai.py:304 _TUNABLE` — 加入新旋钮白名单（若权重并入 `DEFAULT_WEIGHTS` 则自动纳入）。
-- `docs/AGENTS.md` 代码地图 — 补新模块一行。
+- 新增模块后跑一次 `codemap_generate` 刷新插件代码地图；AGENTS.md / CODE_MAP.md 已不再维护文件清单。
 
 **不改**
 - `hsai/model_eval.py` / `hsai/mulligan.py` / `hsai/policy_choice.py`：并存，阶段一验证后再评估是否接入。
