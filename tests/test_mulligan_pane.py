@@ -23,7 +23,7 @@ prepare()
 
 import hsai.ui as ui_mod        # noqa: E402
 from hsai.ui import Overlay     # noqa: E402
-from hsai.ui_theme import (LAYOUT_VERSION, MULL_BOX_W, MULL_COUNT,  # noqa: E402
+from hsai.ui_theme import (LAYOUT_VERSION, MULL_BOX_H, MULL_BOX_W, MULL_COUNT,  # noqa: E402
                            MULL_LAYOUT_VERSION)
 
 _MULL_KEYS = {f"mull{i}" for i in range(MULL_COUNT)}
@@ -88,7 +88,7 @@ class _Case(unittest.TestCase):
         sw = self.ov.root.winfo_screenwidth()
         sh = self.ov.root.winfo_screenheight()
         center_x = int(sw * (0.173 + 0.2127 * i))
-        return [center_x - MULL_BOX_W // 2, int(sh * 0.535)]
+        return [center_x - MULL_BOX_W // 2, int(sh * 0.605)]
 
 
 class PaneStructureTest(_Case):
@@ -137,6 +137,11 @@ class PaneStructureTest(_Case):
         self.assertEqual(self.ov.mull_width, MULL_BOX_W)
         self.ov._fit_pane("mull0")
         self.assertEqual(self.ov._last_mull_geoms["mull0"][0], MULL_BOX_W)
+
+    def test_mull_geometry_locks_to_single_line_height(self) -> None:
+        # 结论条只一行：锁高后按内容自适应会拉到 50+px 压住卡面文字
+        self.ov._fit_pane("mull0")
+        self.assertEqual(self.ov._last_mull_geoms["mull0"][1], MULL_BOX_H)
 
     def test_mull_panes_are_narrower_than_left_window(self) -> None:
         self.assertLess(self.ov.mull_width, self.ov.width)

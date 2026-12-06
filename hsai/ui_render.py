@@ -782,9 +782,9 @@ class Renderer:
                  fg=GREEN if keep else RED, width=2,
                  font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(2, 2))
         reason = str(r.get("reason") or ("留着" if keep else "换掉"))
+        # 结论条锁高一行：不设 wraplength，理由太长自然被窗口裁掉，绝不换行撑高
         tk.Label(row, text=reason, bg=PANEL, fg=TEXT_SOFT,
-                 font=(FONT, self.font_size - 2), anchor="w", justify="left",
-                 wraplength=max(60, self.mull_width - 44)).pack(
+                 font=(FONT, self.font_size - 2), anchor="w", justify="left").pack(
             side="left", fill="x", expand=True, padx=(0, 3))
 
     def _disagree_button(self, parent, turn: int) -> None:

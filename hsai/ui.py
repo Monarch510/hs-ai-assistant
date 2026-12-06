@@ -41,7 +41,7 @@ from .ui_text import _fmt_weight, _weight_summary, hud_row  # noqa: F401
 from .ui_theme import (  # noqa: F401
     ADVICE_VISIBLE_ROWS, BG, BLUE, BORDER, COLLAPSED_H, DEFAULT_COLLAPSED,
     DEFAULT_FONT_SIZE, DEFAULT_WIDTH, DECK_VISIBLE_ROWS, DECK_WIDTH, FONT, FONT_MAX,
-    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MULL_BOX_W,
+    FONT_MIN, GOLD, GOLD_HI, GREEN, LAYOUT_VERSION, MULL_BOX_H, MULL_BOX_W,
     MULL_COUNT, MULL_LAYOUT_VERSION, MUTED, PANEL, PANEL_HI, RARITY_COLOR,
     RARITY_EDGE, RED, RED_HI, TEXT, TEXT_SOFT, TYPE_COLOR, WEIGHT_REASON_WORDS,
     WEIGHT_TOP_N, YELLOW, mix_color, pulse,
@@ -231,9 +231,9 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         for i in range(MULL_COUNT):
             if self._mull_auto[i]:
                 center_x = int(sw * (0.173 + 0.2127 * i))
-                # 卡牌下沿约在屏高 52%，再往下是「确认」按钮（约 73% 起）；
-                # 结论条从 53.5% 起，紧贴牌底，既不压牌面也不挡确认。
-                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.535)]
+                # 卡牌下沿约在屏高 60%，再往下是「确认」按钮（约 73% 起）；
+                # 结论条从 60.5% 起，贴住牌底（红框所示），再高就盖住卡面文字了。
+                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.605)]
             x, y = self._mull_pos[i]
             self._make_pane(f"mull{i}", "留牌建议", (x, y), closable=False, bare=True)
         # 主窗在 _build_panes 前已应用过 bg_mode，新窗要补一次才不会挡住游戏
@@ -427,10 +427,16 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             return
         pane = self._panes[key]
         win = pane["win"]
+        is_mull = key.startswith("mull")
         width = self.deck_width if key == "deck" else self.mull_width
         try:
-            win.update_idletasks()
-            h = max(96, win.winfo_reqheight() + 2)
+            if is_mull:
+                # 结论条只有一行，按内容自适应高度会拉到 50+px 压住卡面；
+                # 锁成一条的高度，理由太长就横向滚动不换行。
+                h = MULL_BOX_H
+            else:
+                win.update_idletasks()
+                h = max(96, win.winfo_reqheight() + 2)
             x, y = pane["pos"]
             screen_w = win.winfo_screenwidth()
             x = max(-width + 60, min(x, screen_w - 60))
