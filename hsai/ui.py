@@ -230,10 +230,10 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         sh = self.root.winfo_screenheight()
         for i in range(MULL_COUNT):
             if self._mull_auto[i]:
-                center_x = int(sw * (0.173 + 0.2127 * i))
-                # 卡牌下沿约在屏高 60%，再往下是「确认」按钮（约 73% 起）；
-                # 结论条从 60.5% 起，贴住牌底（红框所示），再高就盖住卡面文字了。
-                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.605)]
+                # 实测：卡牌中心比 0.173/0.386/0.599/0.811 更靠右（条落在卡牌左下外侧），
+                # 中心右移约 1.4% 屏宽才对正卡牌；纵向下移到 63% 贴牌底下沿。
+                center_x = int(sw * (0.187 + 0.2127 * i))
+                self._mull_pos[i] = [center_x - MULL_BOX_W // 2, int(sh * 0.63)]
             x, y = self._mull_pos[i]
             self._make_pane(f"mull{i}", "留牌建议", (x, y), closable=False, bare=True)
         # 主窗在 _build_panes 前已应用过 bg_mode，新窗要补一次才不会挡住游戏

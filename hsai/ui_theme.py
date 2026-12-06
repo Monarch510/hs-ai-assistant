@@ -22,7 +22,7 @@ MULL_COUNT = 4
 LAYOUT_VERSION = 12
 # 留牌小窗自己的版本：只影响四扇留牌窗的位置，不牵动左窗/牌库窗的摆位。
 # 不能混用 LAYOUT_VERSION —— 那会把用户手动摆好的牌库窗一起打回默认。
-MULL_LAYOUT_VERSION = 5
+MULL_LAYOUT_VERSION = 6
 
 # 默认字号压到下限 9：右键菜单 9–16 仍能自行调大。老 window.json 里
 # 存过的 12 会在布局版本升级时让位给新默认，否则「调小」对老用户不生效。

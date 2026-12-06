@@ -87,8 +87,8 @@ class _Case(unittest.TestCase):
     def _default_pos(self, i: int) -> list[int]:
         sw = self.ov.root.winfo_screenwidth()
         sh = self.ov.root.winfo_screenheight()
-        center_x = int(sw * (0.173 + 0.2127 * i))
-        return [center_x - MULL_BOX_W // 2, int(sh * 0.605)]
+        center_x = int(sw * (0.187 + 0.2127 * i))
+        return [center_x - MULL_BOX_W // 2, int(sh * 0.63)]
 
 
 class PaneStructureTest(_Case):
