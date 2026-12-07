@@ -113,6 +113,11 @@ class ReviewPanel:
 
     def _copy_dsh_prompt(self, rows) -> None:
         """把本局复盘工作单（含待补牌卡面）复制到剪贴板，让人自己粘到 DSH。"""
+        try:
+            rows = effects_pending.load_pending(self._pending_path(), prune=True,
+                                                cards_db=getattr(self, "cards", None))
+        except OSError:
+            rows = []
         prompt = review_mod.render_work_order(
             self._last_review or {}, rows, getattr(self, "cards", None))
         if not prompt:

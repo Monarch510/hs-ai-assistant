@@ -152,6 +152,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         # 启动不读旧复盘：等待对局时别一直挂着上一局；局末再重读并限时展示
         self._last_review: dict | None = None
         self._last_review_shown = False
+        self._pending_notice = ""
         self._review_deadline: float | None = None
         self._last_state: GameState | None = None
         self._last_game_ts = ""
@@ -638,6 +639,21 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         elif not pressed:
             self._f8_down = False
 
+    def _reset_for_new_game(self) -> None:
+        """新一局开始：上局的临时状态全部作废。"""
+        self._effect_done.clear()
+        self._case_buf = []
+        self._cases_flushed = False
+        self._ai_conv = ai_mod.Conversation(ai_mod.ROUTE_SYSTEM, keep=ai_mod.KEEP_TURNS)
+        self._ai_result = None               # 上局还没送到的 AI 结果别贴到新局
+        self._ai_turn = None                 # 「本回合已问过」也只属于一局
+        self._last_review = None             # 上局复盘不再常驻
+        self._review_deadline = None         # 展示窗口按局清零
+        self._last_review_shown = False      # 局末回到待机时重画一次复盘
+        self._mull_seen_in_mulligan = False  # 新局重新判断有没有留牌阶段
+        self._mull_boxes_used = 0
+        self._pending_notice = ""            # 上局的「已复制」提示别带到新局
+
     def _update(self, st: GameState) -> None:
         # 新局判定：日志 watcher 每局重建 GameState，回放循环也会换对象；
         # 回放里原地的 create_game 靠 _create_ts 变化兜住。不能只挂 mulligan——
@@ -653,17 +669,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self._last_snap = snap
         self._cur_turn = int(snap.get("turn") or 0)
         if new_game:
-            self._effect_done.clear()
-            self._case_buf = []
-            self._cases_flushed = False
-            self._ai_conv = ai_mod.Conversation(ai_mod.ROUTE_SYSTEM, keep=ai_mod.KEEP_TURNS)
-            self._ai_result = None               # 上局还没送到的 AI 结果别贴到新局
-            self._ai_turn = None                 # 「本回合已问过」也只属于一局
-            self._last_review = None             # 上局复盘不再常驻
-            self._review_deadline = None         # 展示窗口按局清零
-            self._last_review_shown = False      # 局末回到待机时重画一次复盘
-            self._mull_seen_in_mulligan = False  # 新局重新判断有没有留牌阶段
-            self._mull_boxes_used = 0
+            self._reset_for_new_game()
 
         phase = snap.get("phase")
         now = time.time()

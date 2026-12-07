@@ -12,8 +12,9 @@ from .model import (
     is_passive_hero_power, parse_effect, warden_buff,
 )
 from .model_effects import (
-    devourer_variant_id, spell_damage_from_card, unit_spell_damage,
+    devourer_variant_id, spell_damage_from_card, unit_spell_damage, zhaoshi_cost,
 )
+from .model_units import grant_zhaoshi_card
 from .policy_consts import (
     CHOOSE_ONE_RE, CTHUN_MULTIPLIER, CTHUN_SKILL_NAMES, _GIGANTIC_CACHE,
 )
@@ -58,6 +59,7 @@ class Action:
     desc: str = ""
     card_id: str = ""
     pos: int = -1                  # 打出的随从放在第几位（0=最左）
+    pays_health: int = 0           # >0 表示这张牌用生命值支付，不扣法力
 
     def key(self) -> tuple:
         return (self.kind, self.card_idx, self.unit_idx, self.target)
@@ -231,15 +233,22 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
         if card is None:
             continue
         cost = _effective_cost(card, board, side, cards)
-        if cost > me.mana:
+        pays_hp = cost if getattr(card, "costs_health", False) else 0
+        if pays_hp:
+            if me.hero_hp <= pays_hp:      # 付完不能把自己付死
+                continue
+            cost = 0
+        elif cost > me.mana:
             continue
+        # 生命值付费的牌 cost 已置 0，文案得写实际付出的血，别看起来像免费牌
+        cost_txt = f"{pays_hp}生命" if pays_hp else f"{cost}费"
         branches = choose_one_branches(card, cards)
         if len(branches) >= 2:
             for k, (label, _eff) in enumerate(branches):
                 acts.append(Action("play", card_idx=i, cost=cost,
                                    target=f"choose:{k}",
-                                   desc=f"打出 {card.name}（{cost}费）→ {label}",
-                                   card_id=card.id))
+                                   desc=f"打出 {card.name}（{cost_txt}）→ {label}",
+                                   card_id=card.id, pays_health=pays_hp))
             continue
         eff = parse_effect(card)
         if card.is_minion and full_board:
@@ -250,10 +259,12 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
             for j, t in enumerate(foe.board):
                 if t.alive and not t.dormant:
                     acts.append(Action("play", card_idx=i, target=f"enemy:{j}",
-                                       cost=cost, desc=f"用 {card.name}（{cost}费）打第{j+1}位 {t.name}", card_id=card.id))
+                                       cost=cost, desc=f"用 {card.name}（{cost_txt}）打第{j+1}位 {t.name}",
+                                       card_id=card.id, pays_health=pays_hp))
             if not eff.minion_only:
                 acts.append(Action("play", card_idx=i, target="enemy_hero",
-                                   cost=cost, desc=f"用 {card.name}（{cost}费）打脸", card_id=card.id))
+                                   cost=cost, desc=f"用 {card.name}（{cost_txt}）打脸",
+                                   card_id=card.id, pays_health=pays_hp))
             continue
         if card.is_spell and eff.destroy and eff.scope == "target":
             # 冰爆这类「消灭一个被冻结的随从」：前提是目标已经被冻结，
@@ -267,14 +278,16 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
                     continue
                 if atk_matches(t.atk, eff.min_atk, eff.min_atk_op):
                     acts.append(Action("play", card_idx=i, target=f"enemy:{j}",
-                                       cost=cost, desc=f"用 {card.name}（{cost}费）解第{j+1}位 {t.name}", card_id=card.id))
+                                       cost=cost, desc=f"用 {card.name}（{cost_txt}）解第{j+1}位 {t.name}",
+                                       card_id=card.id, pays_health=pays_hp))
             continue
         if card.is_spell and (eff.buff_atk or eff.buff_hp or eff.heal):
             if any(u.alive for u in me.board):
                 for j, t in enumerate(me.board):
                     if t.alive:
                         acts.append(Action("play", card_idx=i, target=f"friendly:{j}",
-                                           cost=cost, desc=f"用 {card.name}（{cost}费）强化第{j+1}位 {t.name}", card_id=card.id))
+                                           cost=cost, desc=f"用 {card.name}（{cost_txt}）强化第{j+1}位 {t.name}",
+                                           card_id=card.id, pays_health=pays_hp))
                 continue
         # 需要选目标的法术（变形术/沉默/急速冷却…）没有合法目标就别列：
         # 游戏里那张牌是灰的，建议里出一条「打出 变形术」只会让人点不出去。
@@ -284,9 +297,9 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
                 continue
         # 打出手牌不指定站位：给出名称、费用、身材就够照做了
         if card.is_minion or card.is_weapon:
-            label = f"{cost}费 {max(0, card.atk)}/{max(1, card.health)}"
+            label = f"{cost_txt} {max(0, card.atk)}/{max(1, card.health)}"
         else:
-            label = f"{cost}费"
+            label = cost_txt
         note = ""
         if card.is_minion:
             # 这一只正好踩到被动技能的计数点，战吼会结算两次
@@ -300,11 +313,12 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
             for skill in CTHUN_SKILL_NAMES:
                 acts.append(Action("play", card_idx=i, cost=cost,
                                    target=f"cthun:{skill}",
-                                   desc=f"打出 {card.name}（{cost}费）→ {skill}",
-                                   card_id=card.id))
+                                   desc=f"打出 {card.name}（{cost_txt}）→ {skill}",
+                                   card_id=card.id, pays_health=pays_hp))
             continue
         acts.append(Action("play", card_idx=i, cost=cost,
-                           desc=f"打出 {card.name}（{label}）{note}", card_id=card.id))
+                           desc=f"打出 {card.name}（{label}）{note}",
+                           card_id=card.id, pays_health=pays_hp))
 
     # 手里有两张一模一样的牌时，只出一条建议（描述相同 = 同一件事）
     seen_play: set[str] = set()
@@ -521,7 +535,7 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         return nb
     # legal_actions 不会列出买不起的牌，但 plan_turn / 模拟 / AI 路线可能直接构造动作；
     # 这里兜底校验，避免扣出负法力还照样结算
-    if _effective_cost(me.hand[action.card_idx], nb, side, cards) > me.mana:
+    if not getattr(me.hand[action.card_idx], "costs_health", False) and _effective_cost(me.hand[action.card_idx], nb, side, cards) > me.mana:
         return nb
     card = me.hand.pop(action.card_idx)
     if (action.target or "").startswith("choose:"):
@@ -540,7 +554,11 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         used = per_unit if per_unit is not None else (getattr(me, "cthun_used", set()) or set())
         tripled = len(used | {skill}) >= 4
         nb.note(apply_cthun_skill(nb, side, skill, tripled=tripled))
-    me.mana -= _effective_cost(card, nb, side, cards)
+    if getattr(card, "costs_health", False):
+        me.hero_hp = max(0, me.hero_hp - (action.pays_health or _effective_cost(card, nb, side, cards)))
+        nb.note(f"{card.name}：用生命值支付 {action.pays_health} 点")
+    else:
+        me.mana -= _effective_cost(card, nb, side, cards)
     if card.is_minion:
         u = Unit(
             card_id=card.id,
@@ -607,6 +625,12 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
                     me.mana += eff.mana      # 战吼给法力水晶：翻倍被动下也跟着结算
             if times > 1:
                 nb.note(f"被动技能触发：{card.name} 的战吼结算了 {times} 次")
+        if eff.zhaoshi_tier and cards is not None:
+            me.zhaoshi_count += 1
+            gc = grant_zhaoshi_card(cards, me.zhaoshi_count)
+            if gc is not None and len([h for h in me.hand if h is not None]) < 10:
+                me.hand.append(gc)
+                nb.note(f"兆示：获得 {gc.name}（{gc.cost}费，本回合可用生命值打出）")
         nb.note(f"打出 {card.name}")
     elif card.is_spell:
         me.spells_cast += 1

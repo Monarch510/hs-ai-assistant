@@ -13,7 +13,7 @@ import random
 from dataclasses import dataclass, field
 
 from .cards import Card
-from .model_effects import Effect, atk_matches, parse_effect, unit_spell_damage
+from .model_effects import Effect, atk_matches, parse_effect, unit_spell_damage, zhaoshi_cost
 
 _UID = itertools.count(1)
 
@@ -112,6 +112,16 @@ def summon_random_minion(cost: int, cards_ref, rng=None) -> "Unit | None":
         poisonous=c.has("POISONOUS"), attacks_left=0)
 
 
+def grant_zhaoshi_card(cards_ref, count: int, rng=None) -> "Card | None":
+    """兆示衍生：随机给一张本档费用（2/4/8）的标准随从牌，标成本回合可用生命值打出。"""
+    if cards_ref is None:
+        return None
+    pool = [c for c in cards_ref.standard_pool_by_cost(zhaoshi_cost(count)) if c.is_minion]
+    if not pool:
+        return None
+    return dataclasses.replace(rng.choice(pool) if rng else random.choice(pool), costs_health=True)
+
+
 @dataclass
 class SideState:
     hero_hp: int = 30
@@ -137,6 +147,7 @@ class SideState:
     blood_runes: int = 0             # 本局已打出的鲜血符文数（戈霍恩偷血加成）
     last_rune: dict = field(default_factory=dict)  # 上一张带符文牌的符文向量（腐臭吞噬者变形用）
     has_legendary_quest: bool = False  # 任务牌按「传说牌」计入减费条件
+    zhaoshi_count: int = 0            # 本局兆示次数（衍生随从发现费用按此升档）
 
     def clone(self) -> "SideState":
         # 用 copy.copy 而不是逐字段重建：以前是手写字段列表，后来加的

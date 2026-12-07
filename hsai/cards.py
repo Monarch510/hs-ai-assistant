@@ -91,6 +91,7 @@ class Card:
     child_ids: tuple[str, ...] = ()
     dbf: int = 0
     rune_cost: dict[str, int] = field(default_factory=dict)
+    costs_health: bool = False   # 兆示衍生：本回合用生命值打出，不耗法力
 
     @property
     def class_cn(self) -> str:

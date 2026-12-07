@@ -9,6 +9,7 @@ from . import tag_rules
 from .card_score import effect_strength, scalar
 from .cards import CardDB
 from .model import Board, evaluate, parse_effect
+from .model_effects import zhaoshi_cost
 from .model_eval import DEFAULT_WEIGHTS, resource_score
 from .policy_actions import (
     Action, apply_action, categorize, legal_actions,
@@ -26,7 +27,10 @@ def _discover_credit(board: Board, action: Action, side: int, weights) -> float:
     if action.kind != "play":
         return 0.0
     hand = board.sides[side].hand
-    if action.card_idx >= len(hand) or not parse_effect(hand[action.card_idx]).discover:
+    if action.card_idx >= len(hand):
+        return 0.0
+    eff = parse_effect(hand[action.card_idx])
+    if not eff.discover:
         return 0.0
     # 单独把这牌移走算它的边际资源分，避免把抽牌/回手也算进来
     card = hand.pop(action.card_idx)
@@ -35,7 +39,11 @@ def _discover_credit(board: Board, action: Action, side: int, weights) -> float:
     finally:
         hand.insert(action.card_idx, card)
     w = {**DEFAULT_WEIGHTS, **(weights or {})}
-    return (resource_score(board.sides[side]) - without) * w["hand"] * 1.2
+    credit = (resource_score(board.sides[side]) - without) * w["hand"] * 1.2
+    if eff.zhaoshi_tier:
+        # 兆示衍生的发现按当前档位放大：2 费 1×、4 费 2×、8 费 4×
+        credit *= zhaoshi_cost(board.sides[side].zhaoshi_count) / 2.0
+    return credit
 
 
 def _reason(before: Board, after: Board, action: Action, side: int) -> str:

@@ -116,6 +116,17 @@ class PendingRecordTest(unittest.TestCase):
         rows = effects_pending.load_pending(self.path, prune=True, cards_db=db)
         self.assertEqual(rows, [])
 
+    def test_prune_repairs_mojibake_rows_by_id(self) -> None:
+        """乱码行（UTF-8 被按 GBK 解过）有 id 就按卡库真文本重判，别一直留在清单里。"""
+        self.path.write_text(json.dumps({
+            "name": "鍔犻€熷厜鐜", "id": "END_011", "cost": 2, "type": "SPELL",
+            "card_class": "NEUTRAL", "text": "鍦ㄤ綘鐨勫洖鍚堝紑濮嬫椂",
+        }, ensure_ascii=False) + "\n", encoding="utf-8")
+        db = cards.load()
+        rows = effects_pending.load_pending(self.path, prune=True, cards_db=db)
+        self.assertEqual(rows, [])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "")
+
     def test_prune_off_keeps_everything(self) -> None:
         """默认 prune=False 不动清单，保持原行为。"""
         self.path.write_text(

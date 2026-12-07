@@ -181,6 +181,9 @@ def board_from_state(st: GameState) -> Board:
     me.blood_runes = int(runes.get("blood", 0) or 0)
     me.last_rune = dict(getattr(st, "last_rune", {}) or {})
     me.has_legendary_quest = bool(ours.as_dict().get("quests"))
+    zhaoshi = getattr(st, "zhaoshi", {}) or {}
+    me.zhaoshi_count = int(zhaoshi.get("our", 0) or 0)
+    them.zhaoshi_count = int(zhaoshi.get("opp", 0) or 0)
     board = Board([me, them], turn=max(1, st.turn), active=0 if st.effective_turn_owner() == st.our_id else 1,
                   cards=st.cards)
     return board
@@ -217,6 +220,42 @@ def _backfill_mulligan(mull: dict, hand_views: list[dict], cards) -> dict:
                 c = cards.get(cid) if cards else None
                 h["name"] = c.name if c is not None else cid
     return mull
+
+
+def _fill_mulligan_from_advice(mull: dict, cards) -> None:
+    """起手暗牌没有 cardId；建议里同一张牌已经解析出 id，缺几张补几张。"""
+    hand = mull.get("hand") or []
+    blanks = [h for h in hand if not h.get("id")]
+    if not blanks:
+        return
+    known = {h.get("id") for h in hand if h.get("id")}
+    spare = [a for a in (mull.get("advice") or [])
+             if a.get("id") and a.get("id") not in known]
+    if len(spare) != len(blanks):
+        return
+    for h, a in zip(blanks, spare):
+        h["id"] = a["id"]
+        h["name"] = a.get("name") or (
+            cards.get(a["id"]).name if cards and cards.get(a["id"]) else a["id"])
+
+
+_COIN_NAMES = frozenset({"幸运币", "The Coin"})
+
+
+def _count_playable(hand, mana: int, cards_ref=None) -> int:
+    """能打的牌数。幸运币只是换法力、纯减费法术只是给下一张铺路：都不算法力够就能打的牌。"""
+    from .model import parse_effect
+    n = 0
+    for h in hand:
+        if (h.get("cost") or 0) > mana or h.get("name") in _COIN_NAMES:
+            continue
+        card = cards_ref.by_name_or_id(str(h.get("name") or "")) if cards_ref is not None else None
+        if card is not None and card.is_spell:
+            eff = parse_effect(card)
+            if eff.is_empty() and (eff.cost_delta_self or eff.cost_delta_opp):
+                continue
+        n += 1
+    return n
 
 
 def _class_from_seen(st, cards) -> str:
@@ -827,7 +866,7 @@ class Advisor:
                 lethal_available=bool(advice.get("lethal")),
                 lethal_damage=int(advice.get("lethal_damage") or 0),
                 mana_left=ours.mana,
-                playable=sum(1 for h in ours.hand if (h.get("cost") or 0) <= ours.mana),
+                playable=_count_playable(ours.hand, ours.mana, self.cards),
                 hand=ours.hand_count,
                 our_hp=ours.health,
                 opp_hp=opp.health,
@@ -837,7 +876,7 @@ class Advisor:
         else:
             ours, opp = st.sides()
             self._turn_rec.mana_left = ours.mana
-            self._turn_rec.playable = sum(1 for h in ours.hand if (h.get("cost") or 0) <= ours.mana)
+            self._turn_rec.playable = _count_playable(ours.hand, ours.mana, self.cards)
             self._turn_rec.hand = ours.hand_count
             self._turn_rec.opp_hp = opp.health
             self._turn_rec.killed = self._turn_rec.killed or opp.health <= 0
@@ -876,6 +915,14 @@ class Advisor:
         saved = self._mulligan_saved or {}
         if mull and saved.get("advice"):
             mull["advice"] = list(saved["advice"])
+        _fill_mulligan_from_advice(mull, self.cards)
+        # hand 补出的暗牌，kept 里同 eid 的条目也跟着补
+        by_eid = {h.get("eid"): h for h in mull.get("hand") or [] if h.get("id")}
+        for k in mull.get("kept") or []:
+            h = by_eid.get(k.get("eid"))
+            if h is not None:
+                k["id"] = h["id"]
+                k["name"] = h.get("name")
         # 写进 games.jsonl：复盘工作单指向这一条，next 局覆盖 last_review.json 也不影响
         rec.mulligan = mull
         review_mod.append_game(rec)

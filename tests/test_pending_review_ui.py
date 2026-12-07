@@ -109,6 +109,21 @@ class PendingLineTest(unittest.TestCase):
         self.ov._copy_dsh_prompt(rows)
         self.assertTrue(any("复制失败" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
 
+    def test_new_game_clears_copy_notice(self) -> None:
+        """上局的「已复制」提示不能带进新一局。"""
+        rows = self._unparseable_card()
+        self.ov._render_last_review()
+        with mock.patch.object(self.ov.root, "clipboard_clear"), \
+             mock.patch.object(self.ov.root, "clipboard_append"):
+            self.ov._copy_dsh_prompt(rows)
+        self.assertTrue(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+
+        self.ov._reset_for_new_game()
+        self.assertEqual(self.ov._pending_notice, "")
+        self.ov._last_review = {"result": "win", "turns": 3, "findings": [], "issues": []}
+        self.ov._render_last_review()
+        self.assertFalse(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+
     def test_review_material_alone_still_shows_button(self) -> None:
         """没有待补牌，但有一局复盘 → 仍能去 DSH 让它写复盘。"""
         self.pending.write_text("", encoding="utf-8")

@@ -56,6 +56,17 @@ def load_pending(path: Path | str | None = None, prune: bool = False,
             db = cards_mod.load()
         except Exception:
             db = None
+    if db is not None:
+        # 早期写进清单的行可能是乱码（UTF-8 被按 GBK 解过），
+        # 有 id 就按卡库里的真名/真文本覆盖，否则永远判不出 known
+        for row in rows:
+            cid = str(row.get("id") or "")
+            card = db.get(cid) if cid else None
+            if card is None:
+                card = db.by_name_or_id(str(row.get("name") or ""))
+            if card is not None:
+                row.update(name=card.name, cost=card.cost, type=card.type,
+                           card_class=card.card_class, text=card.text or "")
     kept = [r for r in rows if not _row_is_known(r, db)]
     if len(kept) == len(rows):
         return rows

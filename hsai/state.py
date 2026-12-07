@@ -131,6 +131,8 @@ class GameState:
         # 本局我方打出的符文（戈霍恩偷血按鲜血符文计数加成）
         self.runes_played: dict[str, int] = {"blood": 0, "frost": 0, "unholy": 0}
         self.last_rune: dict[str, int] = {}
+        # 兆示：每方每局一个全局计数，衍生随从的发现费用按次数升档
+        self.zhaoshi: dict[str, int] = {"our": 0, "opp": 0}
         # 起手留牌与发现选中：局末复盘对照「引擎会怎么留/选」的唯一依据
         self.mulligan: dict[str, Any] = {}
         self._mulligans: dict[int, dict[str, Any]] = {}
@@ -739,17 +741,19 @@ class GameState:
         self._track_visibility(e)
         if e.controller == self.our_id and new == ZONE_HAND:
             self._infer_first_player()
-        if new == ZONE_PLAY:
+        # 任务牌/奥秘从手牌直接进 SECRET 区，不进 PLAY，也是一次真实出牌
+        is_play = (new == ZONE_PLAY and e.zone != prev) or (new == ZONE_SECRET and prev == ZONE_HAND)
+        if new in (ZONE_PLAY, ZONE_SECRET):
             self._left_hand.add(e.id)
         elif new == ZONE_HAND:
             self._left_hand.discard(e.id)
             if e.controller in (self.our_id, self.opp_id):
                 self._fed.pop(("our" if e.controller == self.our_id else "opp", e.id), None)
-        if new == ZONE_PLAY and self._is_not_a_card_play(e.card_id):
+        if is_play and self._is_not_a_card_play(e.card_id):
             return          # 英雄/技能/附魔不是「打出的牌」
         if new != ZONE_PLAY:
             e.zone_pos = None      # 离场就清掉位置，避免下次入场时带着旧位置
-        if new == ZONE_PLAY and e.zone != prev:
+        if is_play:
             self.played_turn[e.id] = self.turn
             if e.controller == self.opp_id:
                 self._bind_by_action(e.controller)
@@ -764,6 +768,10 @@ class GameState:
                             if e.card_id not in self.revealed_opp_order:
                                 self.revealed_opp_order.append(e.card_id or "?")
                                 self.revealed_turns[e.card_id or "?"] = self.turn
+                        card = self.cards.get(e.card_id) if self.cards else None
+                        # 一张兆示牌算一次，衍生随从的发现费用按次数升档
+                        if card and "兆示" in (card.text or ""):
+                            self.zhaoshi["opp"] += 1
                         self._note(f"对手打出 {name}")
             elif e.controller == self.our_id:
                 self._bind_by_action(e.controller)
@@ -775,6 +783,9 @@ class GameState:
                             self.our_played.append(e.card_id)
                             self.turn_actions.setdefault(self.turn, []).append(f"打出 {name}")
                             card = self.cards.get(e.card_id) if self.cards else None
+                            # 一张兆示牌算一次，衍生随从的发现费用按次数升档
+                            if card and "兆示" in (card.text or ""):
+                                self.zhaoshi["our"] += 1
                             runes = (card.rune_cost or {}) if card else {}
                             counts = {k: _norm_cost(runes.get(k)) for k in ("blood", "frost", "unholy")}
                             if any(counts.values()):

@@ -50,6 +50,39 @@ class BackfillMulliganTest(unittest.TestCase):
         self.assertIsNone(out["hand"][0]["name"])
 
 
+class FillMulliganFromAdviceTest(unittest.TestCase):
+    def setUp(self):
+        self.cards = _FakeCards({
+            "TLC_602": SimpleNamespace(name="走进失落之城"),
+            "TLC_817": SimpleNamespace(name="寻求平衡"),
+            "BE_221": SimpleNamespace(name="其他牌"),
+        })
+
+    def test_fills_blank_from_advice(self):
+        mull = {
+            "hand": [
+                {"id": "TLC_602", "name": "走进失落之城", "eid": 3},
+                {"id": None, "name": None, "eid": 4},
+                {"id": "BE_221", "name": "其他牌", "eid": 5},
+            ],
+            "advice": [
+                {"id": "TLC_602"}, {"id": "TLC_817"}, {"id": "BE_221"},
+            ],
+        }
+        advisor._fill_mulligan_from_advice(mull, self.cards)
+        self.assertEqual(mull["hand"][1]["id"], "TLC_817")
+        self.assertEqual(mull["hand"][1]["name"], "寻求平衡")
+
+    def test_no_fill_when_spare_count_mismatch(self):
+        mull = {
+            "hand": [{"id": None, "name": None, "eid": 4}],
+            "advice": [],
+        }
+        advisor._fill_mulligan_from_advice(mull, self.cards)
+        self.assertIsNone(mull["hand"][0]["id"])
+        self.assertIsNone(mull["hand"][0]["name"])
+
+
 class ClassFromSeenTest(unittest.TestCase):
     def setUp(self):
         self.cards = _FakeCards({
@@ -69,6 +102,26 @@ class ClassFromSeenTest(unittest.TestCase):
     def test_no_class_returns_empty(self):
         st = SimpleNamespace(our_hand_ids=["BE_013"], our_played=[], our_deck_ids=[])
         self.assertEqual(advisor._class_from_seen(st, self.cards), "")
+
+
+class PlayableCountTest(unittest.TestCase):
+    def test_coin_is_not_playable(self) -> None:
+        from hsai.advisor import _count_playable
+        hand = [{"name": "幸运币", "cost": 0}, {"name": "末日使者之杖", "cost": 3}]
+        self.assertEqual(_count_playable(hand, 2), 0)
+
+    def test_affordable_card_is_playable(self) -> None:
+        from hsai.advisor import _count_playable
+        hand = [{"name": "感染吐息", "cost": 2}, {"name": "麦迪文的胜利", "cost": 5}]
+        self.assertEqual(_count_playable(hand, 2), 1)
+
+    def test_pure_cost_reduction_spell_is_not_playable(self) -> None:
+        """伺机待发只给下一张铺路，打出去等于空过，不该算「有可打的牌」。"""
+        from hsai import cards
+        from hsai.advisor import _count_playable
+        db = cards.load()
+        hand = [{"name": "伺机待发", "cost": 0}, {"name": "暮光祭礼", "cost": 2}]
+        self.assertEqual(_count_playable(hand, 2, db), 1)
 
 
 if __name__ == "__main__":

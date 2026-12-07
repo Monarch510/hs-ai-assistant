@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, fields
 from typing import Any, Iterable
 
@@ -39,6 +40,7 @@ DEFAULT_WEIGHTS: dict[str, float] = {
     "keep_weapon": 6.0,
     "duplicate_penalty": -11.0,
     "second_player_bonus": 4.0,
+    "conditional_legendary_removal": -30.0,
 }
 
 AGGRO_TAGS = {"快攻", "打脸", "铺场", "节奏"}
@@ -177,6 +179,12 @@ def advise(
         # 一张牌只算一次标签，别在分支里反复扫卡面。口径见 hsai/tag_rules.py 与
         # docs/card-tagging/CONTEXT.md。
         tags = {t for t in TAG_ORDER if RULES[t](card)}
+
+        # 只能解传说随从的解牌：起手对绝大多数卡组都是废牌，84 分明显虚高
+        plain = re.sub(r"<[^>]+>", "", card.text or "")
+        if "消灭" in plain and "传说" in plain and "非传说" not in plain:
+            score += w["conditional_legendary_removal"]
+            reasons.append("只能解传说随从，起手多半用不上")
 
         if vs_aggro:
             if card.cost <= 2:

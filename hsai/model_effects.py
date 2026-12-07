@@ -175,6 +175,8 @@ class Effect:
     summon_cost: int = 0     # 召唤物的费用
     summon_costs: list[int] = field(default_factory=list)  # 一牌多费用：各召唤一个同费随从
     discover: int = 0        # 发现/获取几张：0 没有，1 一张，2 拿两张（表里也写数字）
+    discover_cost: int = 0   # 发现随从的消耗档位（兆示衍生随从）
+    zhaoshi_tier: bool = False  # 发现消耗随兆示次数翻倍
     aoe: bool = False
     known: bool = True
     note: str = ""
@@ -204,6 +206,15 @@ _DEVOURER_VARIANTS = {
     (0, 1, 1): "BE_781T17", (0, 2, 1): "BE_781T18", (0, 1, 2): "BE_781T19",
     (1, 1, 1): "BE_781T1",
 }
+
+
+def zhaoshi_cost(count: int) -> int:
+    """兆示衍生随从的发现费用：2 费起，兆示两次后 4 费，四次后 8 费。"""
+    if count >= 4:
+        return 8
+    if count >= 2:
+        return 4
+    return 2
 
 
 def devourer_variant_id(rune: dict) -> str | None:
@@ -516,6 +527,10 @@ def parse_effect(card: Card) -> Effect:
         if extra.discover and not eff.discover:
             # discover 是 int（1 张 / 2 张…），别压成 True 丢掉张数
             eff.discover = _as_int(extra.discover)
+        if extra.discover_cost and not eff.discover_cost:
+            eff.discover_cost = _as_int(extra.discover_cost)
+        if extra.zhaoshi_tier and not eff.zhaoshi_tier:
+            eff.zhaoshi_tier = bool(extra.zhaoshi_tier)
         if extra.summon_hp and not eff.summon_hp:
             eff.summon_hp = _as_int(extra.summon_hp)
         if extra.summon_n and not eff.summon_n:
