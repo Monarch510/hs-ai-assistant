@@ -923,7 +923,7 @@ class Advisor:
             if h is not None:
                 k["id"] = h["id"]
                 k["name"] = h.get("name")
-        # 写进 games.jsonl：复盘工作单指向这一条，next 局覆盖 last_review.json 也不影响
+        # 一局一文件写进 data/games/：复盘工作单指向这一条，next 局覆盖 last_review.json 也不影响
         rec.mulligan = mull
         review_mod.append_game(rec)
         game = rec.as_dict()

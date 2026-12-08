@@ -39,6 +39,14 @@ def effect_table() -> dict[str, Any]:
         _EFFECT_TABLE = {"keywords": {}, "patterns": []}
     return _EFFECT_TABLE
 
+
+def reload_effect_table() -> dict[str, Any]:
+    """丢掉内存里的效果表，下次解析从 data/effects.json 重读——常驻进程改了规则不用重启。"""
+    global _EFFECT_TABLE
+    _EFFECT_TABLE = None
+    return effect_table()
+
+
 _DB = None
 
 def set_card_db(db) -> None:
@@ -88,6 +96,7 @@ __all__ = [
     "hero_power_effect",
     "is_passive_hero_power",
     "effect_table",
+    "reload_effect_table",
     "set_card_db",
     "evaluate",
     "resource_score",

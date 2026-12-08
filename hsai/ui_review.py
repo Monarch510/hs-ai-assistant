@@ -8,6 +8,7 @@ import json
 
 from . import cards as cards_mod
 from . import effects_pending
+from . import model as model_mod
 from . import review as review_mod
 from .ui_theme import FONT, GOLD, MUTED, PANEL, TEXT, TEXT_SOFT
 
@@ -113,6 +114,8 @@ class ReviewPanel:
 
     def _copy_dsh_prompt(self, rows) -> None:
         """把本局复盘工作单（含待补牌卡面）复制到剪贴板，让人自己粘到 DSH。"""
+        # 常驻 UI 内存里可能还是旧效果表，新补的规则不 reload 就一直判未知、清不掉
+        model_mod.reload_effect_table()
         try:
             rows = effects_pending.load_pending(self._pending_path(), prune=True,
                                                 cards_db=getattr(self, "cards", None))

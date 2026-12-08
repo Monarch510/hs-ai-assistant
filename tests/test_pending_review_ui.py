@@ -138,6 +138,16 @@ class PendingLineTest(unittest.TestCase):
         self.assertIn("5 回合", prompt)
         self.assertNotIn("【素材三】", prompt)
 
+    def test_copy_reloads_effect_table(self) -> None:
+        from hsai import model
+        old = model._EFFECT_TABLE
+        model._EFFECT_TABLE = {"keywords": {}, "patterns": []}
+        try:
+            self.ov._copy_dsh_prompt([])
+            self.assertTrue(model.effect_table().get("patterns"))
+        finally:
+            model._EFFECT_TABLE = old
+
 
 class FinishGameWritesPendingTest(unittest.TestCase):
     """局末认不出的牌要落进待补清单，且不改 effects.json。"""

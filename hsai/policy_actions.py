@@ -271,10 +271,20 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
             # 否则游戏里目标是灰的，这条建议根本点不出去。只认卡面写的
             # 「被冻结」—— 冰雪围困是「消灭一个受伤的随从。冻结其它随从」，
             # 它有 freeze 但没有冻结前提，不能一起砍。
-            needs_frozen = "被冻结" in (card.text or "").replace("<b>", "").replace("</b>", "")
+            plain = (card.text or "").replace("<b>", "").replace("</b>", "")
+            needs_frozen = "被冻结" in plain
+            # 「消灭一个传说/非传说随从」要按稀有度卡目标，不能给灰色的解场动作
+            needs_legendary = "传说" in plain and "非传说" not in plain
+            needs_non_legendary = "非传说" in plain
             for j, t in enumerate(foe.board):
                 # 条件消灭（「攻击力小于3的随从」）不能对不达标的目标也列一个解场动作
                 if not t.alive or t.dormant or (needs_frozen and not t.frozen):
+                    continue
+                target_card = cards.get(t.card_id) if (t.card_id and cards is not None) else None
+                is_legend = bool(target_card is not None and target_card.rarity == "LEGENDARY")
+                if needs_legendary and not is_legend:
+                    continue
+                if needs_non_legendary and is_legend:
                     continue
                 if atk_matches(t.atk, eff.min_atk, eff.min_atk_op):
                     acts.append(Action("play", card_idx=i, target=f"enemy:{j}",
