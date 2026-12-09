@@ -54,7 +54,9 @@ OUR_DECK_JSON = DATA_DIR / "our_deck.json"
 # 只记录不改 effects.json —— 运行时自动补规则会让「哪局哪条」查不清。
 EFFECTS_PENDING_JSONL = DATA_DIR / "effects_pending.jsonl"
 
-GAMES_JSONL = DATA_DIR / "games.jsonl"                 # 完整对局记录
+# 一局一个文件；GAMES_JSONL 只给迁移/旧数据兜底用（legacy）
+GAMES_DIR = DATA_DIR / "games"
+GAMES_JSONL = DATA_DIR / "games.jsonl"                 # legacy：旧的整体 jsonl
 LAST_REVIEW_JSON = DATA_DIR / "last_review.json"       # 上一局复盘（窗口收起时显示）
 ADVICE_LOG_JSONL = DATA_DIR / "advice_log.jsonl"       # 发出去的每条建议
 

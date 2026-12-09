@@ -29,8 +29,8 @@ class DeckRowLayoutTest(_Case):
         labels = [w for w in _walk(self.ov._deck_list) if isinstance(_label_text(w), str)]
         texts = [_label_text(w) for w in labels]
         name = next(t for t in texts if "第1张牌" in t)
-        # 名称 Label 只剩名字和剩余张数，类型/功能标签/费用/百分比都不在里面
-        self.assertEqual(name.strip(), "第1张牌 ×1")
+        # 名称 Label 只剩名字（×1 省略），类型/功能标签/费用/百分比都不在里面
+        self.assertEqual(name.strip(), "第1张牌")
         self.assertNotIn("[", name)
         self.assertNotIn("%", name)
         # 费用是单独一个 Label，贴在行首（left）

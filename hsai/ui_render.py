@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 import tkinter as tk
 
 from typing import Any
@@ -106,9 +107,30 @@ class Renderer:
         name = pred.get("name") or "未知"
         conf = float(pred.get("confidence") or 0)
         unknown = name in ("未知卡组", "未知") or conf <= 0
-        shown = "未识别（可能是新卡组）" if unknown else name
-        text = f"对手预判 · {shown}" if unknown else f"对手预判 · {shown} {conf:.0%}"
-        tone = MUTED if unknown else (GOLD if conf >= 0.6 else TEXT_SOFT)
+        rows: list[tuple[str, float]] = []
+        if not unknown:
+            rows.append((name, conf))
+        for c in pred.get("candidates") or []:
+            cname = str(c.get("name") or "")
+            if not cname or cname in ("未知卡组", "未知"):
+                continue
+            if any(cname == n for n, _ in rows):
+                continue
+            rows.append((cname, float(c.get("confidence") or 0)))
+            if len(rows) >= 3:
+                break
+        # 概率太低的候选列出来只会误导；未识别时也要让玩家看到「最像的三套」
+        rows = [(n, p) for n, p in rows if p >= 0.05][:3] or rows[:1]
+        shown = "未识别（可能是新卡组）" if unknown else ""
+        body = " ｜ ".join(f"{n} {p:.0%}" for n, p in rows)
+        if unknown and body:
+            text = f"对手预判 · {shown} ｜ {body}"
+        elif unknown:
+            text = f"对手预判 · {shown}"
+        else:
+            text = f"对手预判 · {body}"
+        # 置信度分级着色：高把握才醒目，低把握退化免得误导
+        tone = MUTED if conf < 0.50 else (GOLD if conf >= 0.70 else TEXT)
         return text, tone
 
     def _build_battle_box(self) -> None:
@@ -278,8 +300,11 @@ class Renderer:
             owner = "回合判断中"
         else:
             owner = "我方" if ours else "对方"
+        # 顶栏随回合变色：对局中分我方/对方，其余阶段弱化不抢眼
+        header_fg = (GOLD if ours else BLUE) if phase == "playing" else MUTED
         self.header_label.config(
-            text=f"T{turn} · {owner} · vs {opp}    {phase_text}" if turn else f"vs {opp}    {phase_text}"
+            text=f"T{turn} · {owner} · vs {opp}    {phase_text}" if turn else f"vs {opp}    {phase_text}",
+            fg=header_fg,
         )
         self.source_label.config(text="示例" if snap.get("demo") else "", fg=YELLOW if snap.get("demo") else MUTED)
         self._sync_bar("等待对局")
@@ -439,7 +464,7 @@ class Renderer:
                 rows.append(lambda parent, reason=reason: tk.Label(
                     parent, text=reason, bg=PANEL, fg="#8b949e",
                     font=(FONT, self.font_size - 2), anchor="w", justify="left",
-                    wraplength=self.width - 46).pack(fill="x", padx=(24, 0), pady=(2, 0)))
+                    wraplength=self.width - 46).pack(fill="x", padx=(24, 0), pady=(3, 0)))
         # 防对面的牌原来挂在卡片外面，一起收进可滚列表
         defense = advice.get("defense") or []
         if defense:
@@ -477,13 +502,24 @@ class Renderer:
                      font=(FONT, self.font_size - 3)).pack(side="right")
 
     def _advice_line_head(self, parent, line: dict, first: bool, rank: int) -> None:
+        if not first:
+            # 多条建议间划一道，扫读时不会把两条结论连成一句
+            tk.Frame(parent, bg="#30363d", height=1).pack(fill="x", pady=(4, 2))
         head = tk.Frame(parent, bg=PANEL)
         head.pack(fill="x", pady=(0 if first else 4, 0))
         tk.Label(head, text=str(rank), width=2, bg=PANEL_HI, fg=GOLD if first else MUTED,
                  font=(FONT, self.font_size + 1, "bold")).pack(side="left", padx=(3, 4), pady=1)
-        tk.Label(head, text=line.get("title") or "", bg=PANEL, fg=TEXT if first else MUTED,
+        title = line.get("title") or ""
+        prob = re.search(r"（(\d{1,3})%）", title)
+        if prob:
+            # 概率拆成右侧小签，标题回归纯文字，扫起来不被数字截断
+            title = title[:prob.start()] + title[prob.end():]
+        tk.Label(head, text=title, bg=PANEL, fg=GOLD if first else MUTED,
                  font=(FONT, self.font_size - 1 + (1 if first else 0), "bold" if first else "normal"),
                  anchor="w", justify="left", wraplength=self.width - 70).pack(side="left", padx=(5, 0))
+        if prob:
+            tk.Label(head, text=prob.group(1) + "%", bg=PANEL, fg=BLUE,
+                     font=(FONT, self.font_size - 2)).pack(side="right")
         score = line.get("score")
         if score:
             tk.Label(head, text=str(score), bg=PANEL, fg=GOLD if first else MUTED,
@@ -556,7 +592,8 @@ class Renderer:
             # 连牌库张数都不知道＝认不出卡组，整块不画，别编一个空牌库出来
             return
         tail = "未知" if left is None else str(left)
-        inner = self._section("牌库剩余", display_title=f"牌库剩余 · {tail} 张")
+        # 张数左栏对战信息已有，标题不再重复（tail 留作抽取率口径）
+        inner = self._section("牌库剩余", display_title="牌库剩余")
         if deck.get("summary"):
             # 一句话打法放在标题下、明细上，弱化显示免得抢建议卡的注意力
             # (0, 2) 这种上下不等的留白只能给 pack，Label 自己的 pady 只认单值
@@ -621,7 +658,9 @@ class Renderer:
             # 折行宽度要扣掉行内已经占掉的：稀有度条 3 + 费用托（含 padx）最大 36+7
             # + 窗内外边距 44；按最大字号算，否则长牌名折出来的行仍比可用宽度宽，
             # 右边会被行边界裁掉（"×2" 直接看不见）
-            name_lbl = tk.Label(line, text=f"{c.get('name', '?')} ×{count}",
+            # ×1 不写：单张牌不占宽度，一眼扫过去只看到有重复的
+            name = c.get('name', '?')
+            name_lbl = tk.Label(line, text=name if count == 1 else f"{name} ×{count}",
                                 bg=PANEL, fg=tone, font=(FONT, self.font_size + 1),
                                 anchor="w", justify="left", wraplength=self.deck_width - 90)
             name_lbl.pack(side="left", fill="x", expand=True)
@@ -796,9 +835,16 @@ class Renderer:
                  wraplength=self.width - 46).pack(fill="x", pady=(2, 0))
 
     def _render_tag_weights(self, tag_weights: Any) -> None:
-        """只显示权重最高的几类和一句解释；快照里没有这个字段就什么都不画。"""
+        """折叠时标题给出权重摘要；展开才画标签与理由；缺字段就什么都不画。"""
         tops, reasons = _weight_summary(tag_weights)
         if not tops:
+            return
+        if "本回合偏重" in self._collapsed:
+            # 折叠时标题行直接给摘要，卡片不空着；太长会挤掉标题就截断
+            kicker = " · ".join(tops)
+            if len(kicker) > 16:
+                kicker = kicker[:16] + "…"
+            self._section("本回合偏重", kicker)
             return
         inner = self._section("本回合偏重", "标签权重")
         tk.Label(inner, text=" · ".join(tops), bg=PANEL, fg=GOLD,

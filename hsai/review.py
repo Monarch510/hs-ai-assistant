@@ -13,15 +13,16 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .cards import CLASS_CN
 from .logutil import log
-from .paths import GAMES_JSONL
+from .paths import GAMES_DIR, GAMES_JSONL
 from . import effects_pending
 
-GAMES_PATH = GAMES_JSONL
+GAMES_PATH = GAMES_JSONL  # legacy 单文件，只给 migration/旧调用兜底
 
 
 
@@ -126,11 +127,27 @@ def _mulligan_diff(mul: dict[str, Any]) -> str:
     return "留牌与引擎不同：" + "；".join(bits) + "（仅供参考，不是错）"
 
 
-def append_game(record: GameRecord, path: Path = GAMES_PATH) -> None:
+def game_file_name(record: "GameRecord | dict[str, Any]") -> str:
+    """一局一个文件：Windows 文件名不能带冒号，用 ts 换 '-' 当主键。"""
+    ts = str((record.ts if hasattr(record, "ts") else record.get("ts")) or "")
+    ts = ts.replace(":", "-") or datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
+    return f"{ts}.json"
+
+
+def append_game(record: GameRecord, path: Path | None = None) -> None:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record.as_dict(), ensure_ascii=False) + "\n")
+        if path is not None:
+            # 兼容旧调用：传了 path 就按 jsonl 追加
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record.as_dict(), ensure_ascii=False) + "\n")
+            return
+        target = GAMES_DIR / game_file_name(record)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(record.as_dict(), ensure_ascii=False, indent=2) + "\n",
+                       encoding="utf-8")
+        tmp.replace(target)
     except OSError as exc:
         log(f"append_game 写盘失败：{type(exc).__name__}: {exc}")
 
@@ -191,7 +208,8 @@ def _facts_block(rev: dict[str, Any]) -> list[str]:
     if picks:
         out += ["发现："] + picks
     out.append("逐回合建议 vs 实际：见下方明细（turns[].advice_detail / turns[].actions）")
-    out.append(f"明细：data/games.jsonl 找 ts={ts or '?'} 那条；留牌见同条 mulligan 字段")
+    detail = f"data/games/{game_file_name({'ts': ts})}" if ts else "data/games/ 下最后一局"
+    out.append(f"明细：{detail}；留牌见同条 mulligan 字段")
     return out
 
 
@@ -246,18 +264,37 @@ def _discover_lines(details: list[dict[str, Any]]) -> list[str]:
     return out[:8]
 
 
-def load_games(path: Path = GAMES_PATH) -> list[dict[str, Any]]:
-    if not path.exists():
+def load_games(path: Path | None = None) -> list[dict[str, Any]]:
+    """一局一个文件；传 path 时仍按 legacy jsonl 读（旧数据/测试用）。"""
+    if path is not None:
+        if not path.exists():
+            return []
+        rows = []
+        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
+        return rows
+    if not GAMES_DIR.exists():
         return []
     rows = []
-    for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
-        line = line.strip()
-        if not line:
-            continue
+    for f in sorted(GAMES_DIR.glob("*.json")):
         try:
-            row = json.loads(line)
-        except ValueError:
+            row = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            log(f"load_games 跳过坏文件 {f.name}：{type(exc).__name__}: {exc}")
             continue
         if isinstance(row, dict):
             rows.append(row)
     return rows
+
+
+def latest_game() -> dict[str, Any] | None:
+    games = load_games()
+    return games[-1] if games else None

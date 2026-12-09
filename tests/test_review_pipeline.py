@@ -64,7 +64,7 @@ class RenderWorkOrderTest(unittest.TestCase):
                  "card_class": "DRUID", "text": "获得一个空的法力水晶。"}]
         out = review.render_work_order(self._rev(), rows)
         for block in ("【任务】", "【素材一】本局事实", "【素材二】待补牌", "【自检】",
-                      "留牌：", "发现：", "明细：data/games.jsonl"):
+                      "留牌：", "发现：", "明细：data/games/2026-12-06T17-20-41.json"):
             self.assertIn(block, out)
         self.assertIn("融冰而出", out)
         self.assertIn("始生浮龙", out)

@@ -734,7 +734,9 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             snap.get("phase"), snap.get("turn"), snap.get("is_our_turn"),
             snap.get("turn_known"), snap.get("turn_ending"),
             pred.get("name"), round(float(pred.get("confidence") or 0), 2),
-            # 风险/候选/证据/关键牌这些字段界面根本不画，抖动会白白触发整窗重绘
+            tuple((c.get("name"), round(float(c.get("confidence") or 0), 2))
+                  for c in (pred.get("candidates") or [])[:3]),
+            # 风险/证据/关键牌这些字段界面不画，抖动会白白触发整窗重绘
             tuple(line.get("title") for line in (adv.get("lines") or [])),
             adv.get("lethal"),
             snap.get("warning"),

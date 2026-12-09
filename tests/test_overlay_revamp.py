@@ -26,7 +26,7 @@ prepare()                       # 没有 tkinter 就装替身
 import hsai.ui as ui_mod        # noqa: E402  必须在 prepare() 之后
 from hsai.ui import Overlay     # noqa: E402
 from hsai.ui_text import HUD_ROWS
-from hsai.ui_theme import ADVICE_VISIBLE_ROWS, DEFAULT_COLLAPSED, DECK_VISIBLE_ROWS
+from hsai.ui_theme import ADVICE_VISIBLE_ROWS, BLUE, DEFAULT_COLLAPSED, DECK_VISIBLE_ROWS, GOLD
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -114,7 +114,11 @@ class _Case(unittest.TestCase):
         }
         snap["prediction"] = {
             "name": "快攻猎", "confidence": 0.8, "source": "core",
-            "candidates": [], "likely_hand": [], "aoe_risk": 0.1, "removal_risk": 0.1,
+            "candidates": [
+                {"name": "快攻猎", "confidence": 0.8},
+                {"name": "中速猎", "confidence": 0.12},
+                {"name": "奥秘猎", "confidence": 0.08},
+            ], "likely_hand": [], "aoe_risk": 0.1, "removal_risk": 0.1,
         }
         return snap
 
@@ -237,12 +241,14 @@ class DeckContextTest(_Case):
         snap["prediction"].update({
             "aoe_risk": 0.9, "removal_risk": 0.8,
             "likely_hand": [{"name": "猜的牌"}],
-            "candidates": [{"name": "另一套", "confidence": 0.4}],
             "evidence": ["某条证据"],
         })
         snap["deck"]["key_cards"] = [{"id": "K", "name": "关键牌"}]
         self.assertEqual(base, self.ov._signature(snap),
                          "这些字段界面根本不画，抖动不该触发整窗重绘")
+        # 候选现在也会画出来，改它的置信度必须触发重绘
+        snap["prediction"]["candidates"][0]["confidence"] = 0.5
+        self.assertNotEqual(base, self.ov._signature(snap))
 
     def test_signature_still_tracks_rendered_prediction(self) -> None:
         snap = self._deck_snap(6)
@@ -312,7 +318,8 @@ class RenderOrderTest(_Case):
 
     def test_prediction_title_carries_name_and_confidence(self) -> None:
         self.ov._render(self._deck_snap())
-        self.assertTrue(any("对手预判 · 快攻猎 80%" in t for t in _texts(self.ov.root)))
+        self.assertTrue(any("对手预判 · 快攻猎 80% ｜ 中速猎 12% ｜ 奥秘猎 8%" in t
+                            for t in _texts(self.ov.root)))
 
 
 class DeckScrollTest(_Case):
@@ -390,7 +397,7 @@ class DeckScrollTest(_Case):
         texts = _texts(self.ov.root)
         names = [t for t in texts if "第1张牌" in t]
         self.assertTrue(names, "明细要写名字、数量")
-        self.assertIn("×1", names[0])
+        self.assertNotIn("×1", names[0], "单张牌不写数量，省下宽度给牌名")
         self.assertNotIn("抽", names[0], "抽取率不再紧跟在数量后面")
         # 抽取率已从列表移除：行内不出现百分比，改由悬停详情展示
         rates = [w for w in _walk(self.ov._deck_list)
@@ -430,7 +437,7 @@ class DeckScrollTest(_Case):
         self.ov._collapsed.discard("牌库剩余")
         self.ov._render(snap)
         names = [t for t in _texts(self.ov.root) if "第1张牌" in t]
-        self.assertIn("×1", names[0])
+        self.assertNotIn("×1", names[0], "单张牌不写数量")
         self.assertNotIn("未知", names[0])
         self.assertNotIn("[]", names[0])
 
@@ -440,7 +447,7 @@ class DeckScrollTest(_Case):
         self.ov._collapsed.discard("牌库剩余")
         self.ov._render(snap)
         names = [t for t in _texts(self.ov.root) if "第1张牌" in t]
-        self.assertIn("×1", names[0])
+        self.assertNotIn("×1", names[0], "单张牌不写数量")
         self.assertNotIn("[", names[0], "没读到类型就整段留空")
 
     def test_draw_rate_is_zero_when_deck_count_unknown(self) -> None:
@@ -448,7 +455,10 @@ class DeckScrollTest(_Case):
         snap["deck"]["left"] = None
         self.ov._collapsed.discard("牌库剩余")
         self.ov._render(snap)
-        self.assertTrue(any("未知" in t for t in _texts(self.ov.root)),
+        # 抽取率已移到悬停详情，弹窗里拿不到牌库读数就该写「未知」，不编一个数
+        self.ov._show_deck_tip({"id": "C1", "name": "第1张牌", "cost": 1,
+                                "count": 1, "rate": "未知"}, 0, 0)
+        self.assertTrue(any("抽取率 未知" in t for t in _texts(self.ov.root)),
                         "牌库读数拿不到时抽取率显示未知，不编一个数")
 
     def test_deck_gap_is_stated_not_faked(self) -> None:
@@ -459,8 +469,8 @@ class DeckScrollTest(_Case):
         self.ov._render(snap)
         self.assertTrue(any("还有 5 张未识别" in t for t in _texts(self.ov.root)),
                         "标题与明细对不上时要补一行说明，别让残明细冒充完整牌库")
-        self.assertTrue(any("牌库剩余 · 17 张" in t for t in _texts(self.ov.root)),
-                        "标题仍显示对战信息里的真实张数")
+        self.assertFalse(any("牌库剩余 · 17 张" in t for t in _texts(self.ov.root)),
+                         "张数左栏对战信息已有，标题不再重复")
 
     def test_no_gap_line_when_every_card_is_known(self) -> None:
         snap = self._deck_snap(12)
@@ -580,6 +590,47 @@ class RebuildPerceptionTest(_Case):
         self.assertNotEqual(before[0], after[0], "字号+/− 后对战信息两行要跟着变大")
         self.assertNotEqual(before[1], after[1], "标题字号也要跟着变")
         self.assertIn("bold", str(after[1]), "标题的 bold 不能丢")
+
+
+class LayoutPolishTest(_Case):
+    def test_folded_tag_weights_shows_tops_in_kicker(self) -> None:
+        # 默认折叠时卡片不空着：标题行要给出权重摘要
+        snap = self._deck_snap()
+        snap["tag_weights"] = {
+            "weights": {"群解": 1.03, "单解": 0.99, "站场": 0.95},
+            "reasons": [],
+        }
+        self.ov._render(snap)
+        self.assertIn("本回合偏重", self.ov._collapsed, "该块默认折叠")
+        self.assertTrue(any("群解" in t for t in _texts(self.ov.root)),
+                        "折叠时标题行要能看到 tops 摘要")
+        self.assertNotIn("标签权重", _texts(self.ov.root),
+                         "折叠分支不该再画展开时的 kicker")
+
+    def test_deck_row_count_shown_only_when_gt1(self) -> None:
+        snap = self._deck_snap(3)
+        self.ov._collapsed.discard("牌库剩余")
+        cards = snap["deck"]["cards"]
+        cards[0]["count"] = 1
+        cards[1]["count"] = 2
+        self.ov._render(snap)
+        texts = _texts(self.ov.root)
+        one = next(t for t in texts if "第1张牌" in t)
+        two = next(t for t in texts if "第2张牌" in t)
+        self.assertNotIn("×1", one, "单张牌不写数量")
+        self.assertIn("×2", two, "两张以上才拼数量")
+
+    def test_header_color_follows_turn(self) -> None:
+        snap = self._deck_snap()
+        snap["phase"] = "playing"
+        snap["is_our_turn"] = True
+        self.ov._render(snap)
+        self.assertEqual(str(self.ov.header_label.cget("fg")).lower(), GOLD,
+                         "我方回合顶栏用 GOLD")
+        snap["is_our_turn"] = False
+        self.ov._render(snap)
+        self.assertEqual(str(self.ov.header_label.cget("fg")).lower(), BLUE,
+                         "对方回合顶栏用 BLUE")
 
 
 if __name__ == "__main__":
