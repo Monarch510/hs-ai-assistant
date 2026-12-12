@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 from typing import Any, Iterable
 
 from . import powerlog as pl
@@ -93,6 +93,8 @@ class GameState:
         self.woke_turn: dict[int, int] = {}
         # 我方抽到的牌数（牌库→手牌），用来算牌库剩余：30 - 抽到
         self.our_drawn: int = 0
+        # 按卡名记已离开牌库的张数，明细靠它倒推；our_hand_ids 去重，不能当计数用
+        self.our_left_deck: Counter[str] = Counter()
         # 对手抽到的牌数。日志里这个计数器双方都有，只记我方会让
         # 「对手牌库数 = 30 − 我方抽牌数」，而预判拿它当分母算概率。
         self.opp_drawn: int = 0
@@ -131,6 +133,8 @@ class GameState:
         # 本局我方打出的符文（戈霍恩偷血按鲜血符文计数加成）
         self.runes_played: dict[str, int] = {"blood": 0, "frost": 0, "unholy": 0}
         self.last_rune: dict[str, int] = {}
+        # 本局实付 2 费的牌数（青玉守卫按这个数给拿到的牌减费）
+        self.two_cost_played: int = 0
         # 兆示：每方每局一个全局计数，衍生随从的发现费用按次数升档
         self.zhaoshi: dict[str, int] = {"our": 0, "opp": 0}
         # 起手留牌与发现选中：局末复盘对照「引擎会怎么留/选」的唯一依据
@@ -219,6 +223,11 @@ class GameState:
             self.entities[eid] = e
         return e
 
+    @property
+    def create_ts(self) -> str:
+        """本局 CREATE_GAME 的时间戳（HH:MM:SS.frac），供按开局时间挑卡组。"""
+        return self._create_ts or ""
+
     def _on_entity(self, ev: pl.Event) -> None:
         d = ev.data
         eid = d.get("entity")
@@ -243,8 +252,10 @@ class GameState:
         if d.get("card_id"):
             e.card_id = d["card_id"]
         if ref.get("zone") is not None:
+            prev_zone = e.zone
             e.zone = _int(ref["zone"])
             e.tags[T_ZONE] = e.zone
+            self._note_deck_move(e, prev_zone, e.zone)
             if e.zone == ZONE_DECK:
                 self._deck_collect(e, 0)
         if ref.get("zone_pos") is not None:
@@ -387,6 +398,7 @@ class GameState:
                 elif prev_zone != ZONE_DECK and val == ZONE_DECK:
                     # 往牌库里塞牌（洗入、置于牌库顶等）：牌库变多
                     self.our_drawn = max(0, self.our_drawn - 1)
+                self._note_deck_move(e, prev_zone, val, ref.get("card_id"))
                 # 抽牌不再按区域变化计（会重复），统一走 NUM_CARDS_DRAWN_THIS_TURN
             if val == ZONE_DECK:
                 self._deck_collect(e, prev_zone)
@@ -737,6 +749,18 @@ class GameState:
             return False
         return card.type in ("ENCHANTMENT", "HERO", "HERO_POWER") or (card_id or "").upper().startswith("HERO_")
 
+    def _note_deck_move(self, e: Entity, prev: int, new: int,
+                        card_id: str | None = None) -> None:
+        """按卡名记实体进出牌库，供剩余明细倒推；回库不减成负数。
+        card_id 兜底：换牌回库时 HIDE_ENTITY 已抹掉实体 id，但事件引用里还带着。"""
+        cid = e.card_id or card_id
+        if e.controller != self.our_id or not cid:
+            return
+        if prev == ZONE_DECK and new != ZONE_DECK:
+            self.our_left_deck[cid] += 1
+        elif prev != ZONE_DECK and new == ZONE_DECK:
+            self.our_left_deck[cid] = max(0, self.our_left_deck[cid] - 1)
+
     def _on_zone_change(self, e: Entity, prev: int, new: int) -> None:
         self._track_visibility(e)
         if e.controller == self.our_id and new == ZONE_HAND:
@@ -792,6 +816,12 @@ class GameState:
                                 for k, n in counts.items():
                                     self.runes_played[k] += n
                                 self.last_rune = dict(runes)
+                            # 按实付费计数：减费后 2 费才算，原始 2 费但被减到 1 的不算
+                            cost = _int(e.tags.get(T_COST))
+                            if cost is None:
+                                cost = card.cost if card is not None else None
+                            if cost == 2:
+                                self.two_cost_played += 1
         elif new == ZONE_GRAVE:
             if e.controller == self.opp_id:
                 self._track_visibility(e)
@@ -931,6 +961,7 @@ class GameState:
             prev = e.zone
             e.zone = zone
             e.tags[T_ZONE] = zone
+            self._note_deck_move(e, prev, zone)
             self._on_zone_change(e, prev, zone)
         if ref.get("zone_pos") is not None:
             e.zone_pos = _int(ref["zone_pos"])

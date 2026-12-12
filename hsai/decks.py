@@ -26,6 +26,19 @@ from .cards import CLASS_CN, CardDB
 from .logwatch import find_power_log
 from .paths import DECKS_DIR, OUR_DECK_JSON
 
+_QUEUED_TS_RE = re.compile(r"^[A-Z]\s+(\d{2}:\d{2}:\d{2}\.\d+)")
+_PURE_TS_RE = re.compile(r"^\d{2}:\d{2}:\d{2}(?:\.\d+)?$")
+
+
+def ts_seconds(text: str) -> float | None:
+    """从 Decks.log 行或纯时间串解析 HH:MM:SS.frac 为秒；格式不对返回 None。"""
+    m = _QUEUED_TS_RE.match(text) or _PURE_TS_RE.match(text)
+    if not m:
+        return None
+    stamp = m.group(1) if m.lastindex else m.group(0)
+    h, mnt, sec = stamp.split(":")
+    return int(h) * 3600 + int(mnt) * 60 + float(sec)
+
 _NAME_RE = re.compile(r"^###\s*(?P<name>.+?)\s*$")
 _ID_RE = re.compile(r"^#\s*Deck ID:\s*(?P<id>\d+)\s*$")
 _CODE_RE = re.compile(r"^(?P<code>AA[0-9A-Za-z+/=_\-]{10,})$")
@@ -45,6 +58,7 @@ class SavedDeck:
     tags: list[str] = field(default_factory=list)
     archetype: str = ""
     source: str = "log"
+    queued_at: float = 0.0  # Finding Game With Deck 行的时间（秒），仅内存用，不进 to_json
 
     @property
     def class_cn(self) -> str:
@@ -91,15 +105,22 @@ def parse_text(text: str, cards: CardDB) -> list[SavedDeck]:
     out: dict[str, SavedDeck] = {}
     name = ""
     deck_id = ""
+    arena = False
     for raw in text.splitlines():
         line = raw.strip()
         # 去掉日志前缀 "I 13:14:06.6737988 "
         line = re.sub(r"^[A-Z]\s+\d{2}:\d{2}:\d{2}\.\d+\s+", "", line)
         if not line:
             continue
+        if "Game With Deck:" in line:
+            # 竞技场每轮临时一套，不写库，免得污染 data/decks/
+            arena = "Starting Arena Game With Deck" in line
+            name = deck_id = ""
+            continue
         m = _NAME_RE.match(line)
         if m:
-            name = m.group("name")
+            # ^###\s*(?P<name>.+?)$ 不匹配空名；空 ### 行须显式清空，别沿用上一条
+            name = m.group("name") if m.group("name").strip() else ""
             deck_id = ""
             continue
         m = _ID_RE.match(line)
@@ -116,6 +137,9 @@ def parse_text(text: str, cards: CardDB) -> list[SavedDeck]:
                 continue
             resolved = deckcode.resolve(parsed, cards, name=name or deck_id)
             if resolved.size < 20:      # 太短的（威兹班之类）不要
+                name = deck_id = ""
+                continue
+            if arena:
                 name = deck_id = ""
                 continue
             out[deck_id] = SavedDeck(
@@ -154,8 +178,6 @@ def best_match(decks: Iterable[SavedDeck], seen: Iterable[str], our_class: str =
     candidates = [d for d in decks if not our_class or d.class_en == our_class]
     if not candidates:
         return None, 0.0
-    if len(candidates) == 1:
-        return candidates[0], 1.0
     # 已看到的牌里会混进「生成牌」（幸运币、衍生物、发现出来的牌），
     # 它们本来就不在任何卡组里，直接拉低命中率。先把这些剔掉。
     pool: set[frozenset[str]] = set()
@@ -400,13 +422,14 @@ def find_deck(selector: str, decks: Iterable[SavedDeck], decks_dir: Path | None 
     return None
 
 
-def load_queued(cards) -> list[SavedDeck]:
+def load_queued(cards, path: Path | None = None) -> list[SavedDeck]:
     """从 Decks.log 里读「点开始对战」时记录的那套牌。
 
     客户端会写：Finding Game With Deck: / ### 名字 / # Deck ID / 牌组代码
+    竞技场写：Starting Arena Game With Deck: / ### （空名）
     这是**唯一直接告诉你「这局用哪套」的地方**，不用靠看牌去猜。
     """
-    path = find_decks_log()
+    path = path or find_decks_log()
     if path is None:
         return []
     try:
@@ -423,12 +446,16 @@ def load_queued(cards) -> list[SavedDeck]:
     except OSError:
         return []
     for i, line in enumerate(lines):
-        if "Finding Game With Deck" not in line:
+        if "Finding Game With Deck" not in line and "Starting Arena Game With Deck" not in line:
             continue
+        arena = "Starting Arena Game With Deck" in line
         name = deck_id = code = None
         for j in range(i + 1, min(i + 6, len(lines))):
             text = lines[j]
+            if "Game With Deck:" in text:   # 下一个条目的头，别读串行
+                break
             if "### " in text:
+                # 空名要置空，别沿用上一条
                 name = text.split("### ", 1)[1].strip()
             elif "# Deck ID" in text:
                 m = _QUEUED_ID_RE.search(text)
@@ -438,18 +465,34 @@ def load_queued(cards) -> list[SavedDeck]:
                 token = tail.split()[-1] if tail.split() else ""
                 if token.startswith("AA"):
                     code = token
-        if name and code:
+        if code:
             try:
-                resolved = deckcode.resolve(deckcode.decode(code), cards, name=name)
+                resolved = deckcode.resolve(deckcode.decode(code), cards,
+                                            name=name or (deck_id or ""))
             except Exception:
                 continue
             if resolved is None or resolved.size < 20:
                 continue
-            out.append(SavedDeck(name=name, deck_id=deck_id or "", code=code,
+            out.append(SavedDeck(name=name or f"竞技场·{CLASS_CN.get(resolved.card_class, resolved.card_class)}",
+                                 deck_id=deck_id or "", code=code,
                                  cards=dict(resolved.counts),
-                                 class_en=resolved.card_class or ""))
+                                 class_en=resolved.card_class or "",
+                                 queued_at=ts_seconds(line) or 0.0))
     _QUEUED_CACHE["key"] = (str(path), mtime, out)
     return out
+
+
+def pick_queued(queued: Iterable[SavedDeck], game_ts: str) -> SavedDeck | None:
+    """从已排队的卡组里挑出本局开始前最近的一套；拿不到时间就退回最后一条。"""
+    items = list(queued)
+    if not items:
+        return None
+    game_secs = ts_seconds(game_ts)
+    if game_secs is None or all((d.queued_at or 0.0) <= 0 for d in items):
+        return items[-1]
+    eligible = [d for d in items
+                if (d.queued_at or 0.0) > 0 and d.queued_at <= game_secs + 5]
+    return eligible[-1] if eligible else items[-1]
 
 
 _QUEUED_CACHE: dict[str, object] = {}

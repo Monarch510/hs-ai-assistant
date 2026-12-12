@@ -201,7 +201,12 @@ class Renderer:
         for head in self._hud_heads:
             head.config(font=f)
         self._hud_opp.config(text=hud_extra(opp, "对方"), font=f, wraplength=self.width - 46)
-        self._hud_our.config(text=hud_extra(our, "我方"), font=f, wraplength=self.width - 46)
+        our_extra = hud_extra(our, "我方")
+        if snap.get("two_cost_played") is not None:
+            # 对手没有实付费用的可靠读数，这行只显示我方
+            line = f"2 费牌   {snap['two_cost_played']} 张"
+            our_extra = f"{our_extra}\n{line}" if our_extra else line
+        self._hud_our.config(text=our_extra, font=f, wraplength=self.width - 46)
         pred = snap.get("prediction") or {}
         folded = "对战信息" in (getattr(self, "_collapsed", ()) or ())
         self._battle_mark.config(text=("▸ " if folded else "▾ ") + "对战信息",
@@ -602,8 +607,14 @@ class Renderer:
                      wraplength=self.deck_width - 20).pack(fill="x", pady=(0, 2))
         if not cards:
             # 牌库抽干也要留一行字，别让右窗塌成一整片底色
-            tk.Label(inner, text="牌库已空", bg=PANEL, fg=MUTED,
-                     font=(FONT, self.font_size - 1), anchor="w").pack(fill="x", pady=1)
+            if isinstance(left, int) and left > 0:
+                text = f"还有 {left} 张未识别（明细不完整）"
+                font_size = self.font_size - 2
+            else:
+                text = "牌库已空"
+                font_size = self.font_size - 1
+            tk.Label(inner, text=text, bg=PANEL, fg=MUTED,
+                     font=(FONT, font_size), anchor="w").pack(fill="x", pady=1)
             return
         # 牌没变就留住滚动位置：日志静止时 _update 每秒都会重画一帧，
         # 每次清零的话刚滚下去就被弹回顶部

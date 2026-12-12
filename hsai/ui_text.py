@@ -12,7 +12,7 @@ from .tag_rules import TAG_ORDER
 from .ui_theme import WEIGHT_REASON_WORDS, WEIGHT_TOP_N
 
 
-HUD_ROWS = ("血量", "护甲", "手牌数", "牌库数", "场攻")
+HUD_ROWS = ("血量", "护甲", "法力", "手牌数", "牌库数", "场攻")
 
 
 def _hud_values(side: dict[str, Any]) -> dict[str, Any]:
@@ -22,6 +22,8 @@ def _hud_values(side: dict[str, Any]) -> dict[str, Any]:
     return {
         "hp": side.get("health") or 0,
         "armor": side.get("armor") or 0,
+        "mana": side.get("mana"),
+        "max_mana": side.get("max_mana"),
         "board_atk": sum(int(m.get("atk") or 0) for m in board),
         "weapon_atk": weapon.get("atk") or 0,
         "weapon": weapon,
@@ -38,6 +40,8 @@ def hud_table(side: dict[str, Any]) -> dict[str, str]:
     return {
         "血量": str(v["hp"]),
         "护甲": str(v["armor"]),
+        # 当前/上限，上限读不到显示未知
+        "法力": ("未知" if not v["max_mana"] else f"{v['mana'] or 0}/{v['max_mana']}"),
         "手牌数": "未知" if v["hand"] is None else str(v["hand"]),
         "牌库数": ("未知" if deck is None else
                  f"约{deck}" if v["estimated"] else str(deck)),
@@ -94,6 +98,9 @@ def hud_row(side: dict[str, Any], label: str) -> str:
     parts = [f"{label} {hp} 血"]
     if armor:
         parts.append(f"{armor} 甲")
+    # 当前/上限，上限读不到显示未知
+    mana_text = "未知" if not v["max_mana"] else f"{v['mana'] or 0}/{v['max_mana']}"
+    parts.append(f"法力 {mana_text}")
     parts += [f"手牌 {'未知' if hand is None else hand}",
               f"牌库 {deck_text}", f"场攻 {board_atk + weapon_atk}"]
     secrets = side.get("secrets") or []

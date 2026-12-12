@@ -419,6 +419,7 @@ class Advisor:
             "turn_ending": st.turn_ending and st.phase == "playing",
             "our": our_view,
             "opp": opp.as_dict(),
+            "two_cost_played": int(getattr(st, "two_cost_played", 0)),
             "quest": quest,
             "prediction": self._prediction_dict(pred),
             "feed": list(st.feed)[-10:],
@@ -688,8 +689,8 @@ class Advisor:
         our_class = st.sides()[0].class_en or ""
         # 优先用「点开始对战时客户端写下的那套牌」——这是直接读到的，不是猜的
         queued = decks_mod.load_queued(self.cards)
-        if queued and (not our_class or queued[-1].class_en == our_class):
-            q = queued[-1]
+        q = decks_mod.pick_queued(queued, getattr(st, "create_ts", ""))
+        if q is not None and (not our_class or q.class_en == our_class):
             # queued 来自客户端，没有手写字段；先在候选里找同一套，别把概要/计划丢了
             for d in self.saved_decks:
                 if q.deck_id and q.deck_id == d.deck_id:
@@ -711,8 +712,8 @@ class Advisor:
         deck, score = decks_mod.best_match(self.saved_decks, seen, our_class, self.cards)
         if deck is None:
             return
-        # 同职业只有一套牌：直接认；多套牌就要求「看到的牌有 60% 命中」
-        if score >= 0.6 or len([d for d in self.saved_decks if d.class_en == our_class]) == 1:
+        # 要求「看到的牌有 60% 命中」，不能因为同职业只有一套就无条件认
+        if score >= 0.6:
             self._apply_deck(deck)
             self._deck_preselected = False
 
@@ -732,7 +733,11 @@ class Advisor:
             name = self.our_deck_name or "我的卡组"
             class_cn = self.our_class_cn
             source = "manual"
-        used = Counter(st.our_hand_ids) + Counter(st.our_played)
+        # 优先用状态层按「离开牌库的区域变化」逐张记的口径：our_hand_ids 去重，
+        # 抽到又打出的牌会被旧口径扣两次，起手换回的牌也没减，都会让明细偏少。
+        left_deck = getattr(st, "our_left_deck", None)
+        used = left_deck if left_deck is not None else (
+            Counter(st.our_hand_ids) + Counter(st.our_played))
         remaining = total - used
         left = sum(max(0, n) for n in remaining.values())
         cards = []

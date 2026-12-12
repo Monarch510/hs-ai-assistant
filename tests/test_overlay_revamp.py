@@ -566,7 +566,7 @@ class RebuildPerceptionTest(_Case):
         self.assertEqual([_label_text(h) for h in ov._hud_heads], ["", "我方", "对方"])
         self.assertEqual([_label_text(ov._hud_cells[(row, "name")])
                           for row in HUD_ROWS],
-                         ["血量", "护甲", "手牌数", "牌库数", "场攻"])
+                         ["血量", "护甲", "法力", "手牌数", "牌库数", "场攻"])
 
     def test_prediction_text_follows_confidence_change(self) -> None:
         ov = self.ov
