@@ -148,6 +148,10 @@ class SideState:
     last_rune: dict = field(default_factory=dict)  # 上一张带符文牌的符文向量（腐臭吞噬者变形用）
     has_legendary_quest: bool = False  # 任务牌按「传说牌」计入减费条件
     zhaoshi_count: int = 0            # 本局兆示次数（衍生随从发现费用按此升档）
+    glowfly_bottle: int = 0           # 萤光虫群溢出存瓶的数量（虫群 10 只，场上限 7）
+    hero_divine: bool = False         # 英雄圣盾：挡一次伤害后消失
+    shadowleaf_bottle: int = 0        # 影叶入侵溢出的伤害存瓶
+    next_spell_adjacent: bool = False  # 下一个法术会波及相邻随从
 
     def clone(self) -> "SideState":
         # 用 copy.copy 而不是逐字段重建：以前是手写字段列表，后来加的
@@ -258,13 +262,17 @@ class Board:
             self.note(f"{unit.name} 的亡语召唤了随从")
 
     def damage_hero(self, side: SideState, amount: int) -> int:
+        if side.hero_divine:
+            side.hero_divine = False
+            return 0            # 英雄圣盾挡一次（和随从 take_damage 同口径）
         absorbed = min(side.armor, amount)
         side.armor -= absorbed
         rest = amount - absorbed
         side.hero_hp = max(0, side.hero_hp - rest)
         return amount
 
-    def apply_effect(self, eff: Effect, caster: SideState, target: Unit | None) -> None:
+    def apply_effect(self, eff: Effect, caster: SideState, target: Unit | None,
+                     card: Card | None = None) -> None:
         """把解释出来的效果作用到场上。caster 是施法方。"""
         foe_side = next(s for s in self.sides if s is not caster)
         my_side = caster
@@ -298,13 +306,24 @@ class Board:
             summon_sides.append(foe_side)
         if summon_sides and (eff.summon_atk or eff.summon_hp or eff.summon_count > 1):
             for target_side in summon_sides:
-                for _ in range(max(1, eff.summon_count)):
+                n_summoned = 0
+                want = max(1, eff.summon_count)
+                # 瓶装萤光：出牌时按存的余量召唤，然后清零
+                if card is not None and card.id == "WW_052t2":
+                    want = caster.glowfly_bottle or eff.summon_count
+                for _ in range(want):
                     if len([u for u in target_side.board if u.alive]) >= 7:
                         break
                     target_side.board.append(Unit(
                         card_id="", name="召唤物",
                         atk=max(0, eff.summon_atk), hp=max(1, eff.summon_hp),
                         attacks_left=0))
+                    n_summoned += 1
+                # 虫群溢出的萤光虫存瓶，下一张瓶装萤光按这个数召唤
+                if card is not None and card.id == "WW_052":
+                    caster.glowfly_bottle = eff.summon_count - n_summoned
+                elif card is not None and card.id == "WW_052t2":
+                    caster.glowfly_bottle = 0
             if eff.buff_atk or eff.buff_hp:
                 # 「将你的随从变形」：按卡面顺序，含刚召唤的
                 for u in my_side.board:
@@ -364,8 +383,53 @@ class Board:
                     owner = foe_side if target in foe_side.board else my_side
                     self.destroy_unit(owner, target)
 
-        if eff.damage:
+        if eff.divine_shield:
+            if target is not None and target.card_id == "HERO":
+                my_side.hero_divine = True   # 圣盾只给自己人：施法方英雄
+            elif target is not None:
+                target.divine = True
+
+        if eff.arms_adjacent:
+            caster.next_spell_adjacent = True
+
+        if eff.transform_bump and target is not None and target in my_side.board + foe_side.board:
+            owner = my_side if target in my_side.board else foe_side
+            orig = self.cards.get(target.card_id) if self.cards else None
+            repl = summon_random_minion((orig.cost if orig else 0) + eff.transform_bump, self.cards)
+            if repl is not None:
+                repl.uid = target.uid
+                repl.attacks_left = target.attacks_left
+                owner.board[owner.board.index(target)] = repl
+                if len([u for u in my_side.board if u.alive]) < 7:
+                    my_side.board.append(repl.clone())
+                self.note(f"{target.name} 变形为 {repl.name} 并召唤复制")
+
+        if eff.random_damages:
+            # 误炸：按 uid 排固定顺序打三段（避免随机让测试不确定，够模型用）
+            pool = sorted(
+                [u for u in my_side.board + foe_side.board if u.alive],
+                key=lambda u: u.uid)
+            for i, dmg in enumerate(eff.random_damages):
+                if pool:
+                    u = pool[i % len(pool)]
+                    self.damage_unit(my_side if u in my_side.board else foe_side, u, dmg)
+
+        if eff.buff_atk or eff.buff_hp or eff.grant_lifesteal:
+            if eff.scope == "friendly_leftmost":
+                alive = [u for u in my_side.board if u.alive]
+                if alive:
+                    tgt = alive[0]
+                    tgt.atk += eff.buff_atk
+                    if eff.grant_lifesteal:
+                        tgt.lifesteal = True
+                    self.note(f"{tgt.name} 获得 +{eff.buff_atk} 攻及吸血（{eff.duration_turns} 回合）")
+
+        if eff.damage or eff.bonus_only:
             dmg = eff.damage
+            # 瓶装影叶：伤害取影叶入侵存的溢出余量，结算后清零
+            if card is not None and card.id == "WW_393t":
+                dmg = caster.shadowleaf_bottle or eff.damage
+                caster.shadowleaf_bottle = 0
             bonus = sum(unit_spell_damage(u, self.cards) for u in caster.board if u.alive)
             if eff.scope in ("target",) and target is not None:
                 owner = foe_side if target in foe_side.board else my_side

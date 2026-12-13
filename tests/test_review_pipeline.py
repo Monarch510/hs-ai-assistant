@@ -11,6 +11,17 @@ class SummarizeNewRulesTest(unittest.TestCase):
         out = review.summarize({"turns": [{"turn": 3, "playable": 2, "actions": []}]})
         self.assertTrue(any("空过回合" in x for x in out), out)
 
+    def test_last_idle_turn_not_reported_when_we_won(self):
+        # 对手提前投降时最后一回合没轮到我们出牌，不算空过
+        out = review.summarize({"result": "win", "turns": [
+            {"turn": 16, "playable": 2, "actions": []}]})
+        self.assertFalse(any("空过回合" in x for x in out), out)
+
+    def test_last_idle_turn_reported_when_we_lost(self):
+        out = review.summarize({"result": "loss", "turns": [
+            {"turn": 16, "playable": 2, "actions": []}]})
+        self.assertTrue(any("空过回合" in x for x in out), out)
+
     def test_hero_power_on_surviving_minion_is_wasted(self):
         out = review.summarize({"turns": [{"turn": 4, "hero_targets": [
             {"damage": 1, "target_hp": 5, "target_name": "捉鬼专家"}]}]})

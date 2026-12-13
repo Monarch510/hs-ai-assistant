@@ -92,6 +92,10 @@ class Card:
     dbf: int = 0
     rune_cost: dict[str, int] = field(default_factory=dict)
     costs_health: bool = False   # 兆示衍生：本回合用生命值打出，不耗法力
+    turns_in_hand: int = 0       # 日志 NUM_TURNS_IN_HAND：美味奶酪等按在手回合数成长
+    corpses: int = 0              # 本局残骸数（残骸遍野按此算伤害）
+    opp_plays_last_turn: int = 0  # 对手上回合打出的牌数（飞车劫掠按此估复制数）
+    drawn_this_turn: bool = False  # 本回合从牌库进手（误炸「快枪」按此判）
 
     @property
     def class_cn(self) -> str:

@@ -1584,6 +1584,156 @@
       "regex": "召唤并获取四个.*?白银之手\\s*新兵",
       "effect": {"summon_count": 4, "summon_atk": 1, "summon_hp": 1, "scope": "self"},
       "note": "团队协作（MEND_900，4费圣骑士法术，{0}=1/1）召唤4个1/1白银之手新兵；「获取」=同时拿4张到手上，手牌+4无字段、未建模，这里只记召唤。regex 用 \\s* 兼容卡面「白银之手\\n新兵」的换行"
+    },
+    {
+      "name": "无尽庭审",
+      "regex": "^4回合后：",
+      "effect": {"scope": "none"},
+      "note": "占位符卡，效果未解析"
+    },
+    {
+      "name": "食物链",
+      "regex": "^任务：使用攻击力为1，3，5，7的野兽牌各一张",
+      "effect": {"scope": "none"},
+      "note": "任务牌，奖励绍克不建模"
+    },
+    {
+      "name": "飞车劫掠",
+      "regex": "^获取你的对手上回合使用的每张卡牌的各一张复制",
+      "effect": {"scope": "target"},
+      "note": "按对手上回合出牌数近似抽牌（state 记 opp_plays，经 advisor 传入；兜底 1 张）"
+    },
+    {
+      "name": "神圣佳酿",
+      "regex": "^使一个角色获得圣盾",
+      "effect": {"scope": "target"},
+      "note": "圣盾按目标随从/英雄挡一次伤害近似"
+    },
+    {
+      "name": "误炸",
+      "regex": "^对随机随从分别造成",
+      "effect": {"scope": "random_enemies"},
+      "note": "3/2/1 三段分摊到随机目标；「快枪」打本回合抽到的牌则合并到一处"
+    },
+    {
+      "name": "瓶装萤光",
+      "regex": "^召唤余下的1/1并具有吸血的萤光虫",
+      "effect": {"summon_atk": 1, "summon_hp": 1, "summon_count": 1, "scope": "friendly"},
+      "note": "按虫群溢出余量召唤（state 记 glowfly_bottle；无余量时按 1 只兜底）"
+    },
+    {
+      "name": "毁伤获罪",
+      "regex": "^迫使每个随从攻击另一个随从",
+      "effect": {"scope": "none"},
+      "note": "迫使全场随从互殴，未建模"
+    },
+    {
+      "name": "悼念成真",
+      "regex": "^召唤在本局对战中死亡的法力值消耗最高的友方亡灵",
+      "effect": {"summon_count": 1, "scope": "friendly"},
+      "note": "按 1 只近似，身材取卡面默认"
+    },
+    {
+      "name": "随行手提箱",
+      "regex": "^获取4和4。?$",
+      "effect": {"draw": 2},
+      "note": "获取两张具体牌不可知，按抽 2 近似"
+    },
+    {
+      "name": "自助大餐",
+      "regex": "^抽取三张不同类型的随从牌",
+      "effect": {"draw": 3},
+      "note": "按抽 3 张近似（类型限制不建模）"
+    },
+    {
+      "name": "星圣的召唤",
+      "regex": "^选择一个友方随从，随机召唤一个法力值消耗相同的随从",
+      "effect": {"summon_count": 1, "scope": "friendly"},
+      "note": "按召唤 1 只近似"
+    },
+    {
+      "name": "半稳定的传送门",
+      "regex": "随机将一张随从牌置入你的手牌",
+      "effect": {"draw": 1},
+      "note": "置入手牌按抽 1 张近似；减 3 费不建模"
+    },
+    {
+      "name": "美味奶酪",
+      "regex": "^随机召唤三个法力值消耗为（1）的随从",
+      "effect": {"summon_n": 3, "summon_cost": 1, "summon_cost_growth": 1, "scope": "friendly"},
+      "note": "每回合升级：在手牌里每过一回合，召唤物费用 +1（读日志 NUM_TURNS_IN_HAND）"
+    },
+    {
+      "name": "元素伙伴",
+      "regex": "^随机召唤一个元素伙伴",
+      "effect": {"summon_count": 1, "scope": "friendly"},
+      "note": "按 1 只近似"
+    },
+    {
+      "name": "孵化",
+      "regex": "^获取三张法力值消耗为（1）的幼虫",
+      "effect": {"draw": 3},
+      "note": "幼虫的英雄技能效果不建模"
+    },
+    {
+      "name": "残骸遍野",
+      "regex": "^对一个随从造成等同于你的残骸数量的伤害",
+      "effect": {"scope": "target"},
+      "note": "伤害取自本局残骸数（state 读 CORPSES，经 advisor 传入 Card.corpses）"
+    },
+    {
+      "name": "吉尔尼斯宣传单",
+      "regex": "^沉默一个随从并使其获得-2/-2",
+      "effect": {"buff_atk": -2, "buff_hp": -2, "scope": "target"},
+      "note": "沉默不建模"
+    },
+    {
+      "name": "警务光环",
+      "regex": "^你最左边的随从拥有\\+2攻击力和吸血",
+      "effect": {"scope": "friendly_leftmost"},
+      "note": "最左边随从 +2 攻并获得吸血；持续 3 回合不结算"
+    },
+    {
+      "name": "简便之行",
+      "regex": "^随机获取2张可能会影响敌方战场的卡牌",
+      "effect": {"draw": 2},
+      "note": "按抽 2 张近似"
+    },
+    {
+      "name": "瓶装影叶",
+      "regex": "^对一个敌方随从造成余下的伤害",
+      "effect": {"damage": 10, "scope": "target"},
+      "note": "伤害取影叶入侵存瓶的余量（10−溢出）；无瓶时按原术 10 点兜底"
+    },
+    {
+      "name": "统一着装",
+      "regex": "^将一个随从随机变形成为一个法力值消耗增加（1）点的随从",
+      "effect": {"scope": "target", "transform_bump": 1},
+      "note": "变形为费用+1的随从并复制一个；变形目标随机，按同费随从抽取"
+    },
+    {
+      "name": "暗影狂乱",
+      "regex": "^直到回合结束，获得一个攻击力小于或等于3的敌方随从的控制权",
+      "effect": {"steal": true, "scope": "target", "minion_only": true},
+      "note": "回合结束归还，按永久夺取近似"
+    },
+    {
+      "name": "电流导联",
+      "regex": "^在本回合中，你的下一个法术还会以相邻的随从为目标",
+      "effect": {"scope": "none", "arms_adjacent": true},
+      "note": "本回合下一个法术同时波及目标左右相邻随从"
+    },
+    {
+      "name": "蛇油",
+      "regex": "^可交易\\s*造成0点伤害",
+      "effect": {"scope": "target"},
+      "note": "基础 0 点伤害，受法术伤害加成；可交易"
+    },
+    {
+      "name": "血斗士亡语：从手牌召唤+5/+5",
+      "regex": "从你的手牌中召唤一位血斗士，使其获得\\+5/\\+5",
+      "effect": {"summon_atk": 12, "summon_hp": 12, "summon_count": 1, "summon_costs": [7], "scope": "friendly"},
+      "note": "亡语从手牌召唤一位血斗士并+5/+5：手牌没牌就不触发；按最贵的7费血斗士12/12近似；召唤物带突袭/嘲讽但结算暂不建模"
     }
   ]
 }

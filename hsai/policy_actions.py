@@ -630,7 +630,7 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         if not eff.is_empty():
             tgt = _find_unit(nb, side, action.target)
             for _ in range(times):
-                nb.apply_effect(eff, me, tgt)
+                nb.apply_effect(eff, me, tgt, card)
                 if eff.mana:
                     me.mana += eff.mana      # 战吼给法力水晶：翻倍被动下也跟着结算
             if times > 1:
@@ -653,11 +653,22 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         if eff.cost_delta_opp:
             nb.note(f"{card.name}：敌方手牌费用 {eff.cost_delta_opp:+d}")
         tgt = _find_unit(nb, side, action.target)
+        adjacent = []
+        if me.next_spell_adjacent:
+            me.next_spell_adjacent = False
+            if tgt is not None:
+                board = me.board if tgt in me.board else foe.board
+                if tgt in board:
+                    i = board.index(tgt)
+                    adjacent = [u for u in (board[i-1:i] + board[i+1:i+2]) if u.alive]
+                nb.note(f"{card.name}：电流导联波及相邻随从（{len(adjacent)} 个）")
         if eff.damage and eff.scope == "target" and tgt is None and not eff.minion_only:
             # 没有目标：直伤打脸（写明只能打随从的牌不在此列）
             nb.damage_hero(foe, eff.damage + sum(unit_spell_damage(u, cards) for u in me.board if u.alive))
         else:
-            nb.apply_effect(eff, me, tgt)
+            nb.apply_effect(eff, me, tgt, card)
+            for adj in adjacent:
+                nb.apply_effect(eff, me, adj, card)
         nb.note(f"施放 {card.name}")
     elif card.is_weapon:
         me.weapon = Unit(card_id=card.id, name=card.name, atk=card.atk, hp=max(1, card.durability),
@@ -668,7 +679,7 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         nb.note(f"装备 {card.name}")
     else:
         eff = parse_effect(card)
-        nb.apply_effect(eff, me, _find_unit(nb, side, action.target))
+        nb.apply_effect(eff, me, _find_unit(nb, side, action.target), card)
     return nb
 
 def _spell_damage(card: Card) -> int:

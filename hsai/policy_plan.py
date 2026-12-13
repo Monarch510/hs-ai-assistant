@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from . import tag_rules
@@ -147,6 +148,31 @@ def _gift_penalty(act: Action, side: int, board: Board, cards: CardDB) -> float:
     return -3.5
 
 
+_AURA_RE = re.compile(r"其他随从(?:拥有|获得)\+\d+攻击力")
+
+
+def _is_aura(u: Any, cards: CardDB) -> bool:
+    card = cards.get(u.card_id) if cards and u.card_id else None
+    if card is None:
+        return False
+    return bool(_AURA_RE.search(re.sub(r"<[^>]+>", "", card.text or "")))
+
+
+def _aura_kill_bonus(before: Board, after: Board, side: int, cards: CardDB) -> float:
+    """解掉对面光环随从的额外收益：它每回合还在给其余随从 +1 攻。"""
+    foe_before = before.sides[1 - side]
+    foe_after = after.sides[1 - side]
+    alive_after = {u.uid for u in foe_after.board if getattr(u, "alive", True)}
+    live_before = [u for u in foe_before.board if getattr(u, "alive", True)]
+    n_before = len(live_before)
+    best = 0.0
+    for u in live_before:
+        if u.uid in alive_after or not _is_aura(u, cards):
+            continue
+        best = max(best, max(0, n_before - 1) * 1.5 + 2)
+    return best
+
+
 def plan_turn(
     board: Board,
     cards: CardDB,
@@ -186,11 +212,15 @@ def plan_turn(
             nb = apply_action(cur, side, act, cards)
             plan.append({"desc": act.desc, "reason": _reason(cur, nb, act, side), "gain": 999.0})
             cur = nb
+        lethal_info = dict(max_face_damage(board, side, cards))
+        lethal_info["lethal"] = True
+        # 非攻击路线（战吼/法术组合）算出的斩杀，max_face_damage 看不见，伤害按「还差多少」兜底
+        lethal_info["damage"] = max(lethal_info["damage"], lethal_info["need"])
         return {
             "plan": plan,
             "gain": 999.0,
             "alternatives": [],
-            "lethal": max_face_damage(board, side, cards),
+            "lethal": lethal_info,
             "final": cur,
         }
 
@@ -216,6 +246,7 @@ def plan_turn(
             # 必须在「没收益就跳过」之前加：铺垫牌本身可能 0 分，加了才排得进路线
             raw += _plan_bonus(act, side, working, deck_plan)
             raw += _gift_penalty(act, side, working, cards)
+            raw += _aura_kill_bonus(working, nb, side, cards)
             if raw <= 0.01 and not credit and nb.sides[1 - side].hero_hp > 0:
                 continue          # 什么也没改变的动作（例如没有效果的英雄技能）不参与排序
             gain = raw + PRIORITY_BONUS.get(categorize(act, working, nb, side), 0.0)

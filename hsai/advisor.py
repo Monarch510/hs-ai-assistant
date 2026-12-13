@@ -80,6 +80,21 @@ def board_from_state(st: GameState) -> Board:
             live = v.get("cost")
             if isinstance(live, int) and live != card.cost:
                 card = dataclasses.replace(card, cost=live)   # 减费后的实付价
+            turns = int(v.get("turns_in_hand") or 0)
+            if turns:
+                card = dataclasses.replace(card, turns_in_hand=turns)
+            # 日志侧的状态字段补进 Card，parse_effect 才能按本局局势算伤害/抽牌
+            extras = {}
+            corpses = int(getattr(st, "corpses", 0) or 0)
+            if corpses:
+                extras["corpses"] = corpses
+            opp_plays = int((getattr(st, "opp_plays", {}) or {}).get(st.turn - 1, 0) or 0)
+            if opp_plays:
+                extras["opp_plays_last_turn"] = opp_plays
+            if v.get("drawn_this_turn"):
+                extras["drawn_this_turn"] = True
+            if extras:
+                card = dataclasses.replace(card, **extras)
             me.hand.append(card)
         me.board = [_unit_from_view(v, st.cards) for v in ours.board]
         them.board = [_unit_from_view(v, st.cards) for v in opp.board]
@@ -181,12 +196,30 @@ def board_from_state(st: GameState) -> Board:
     me.blood_runes = int(runes.get("blood", 0) or 0)
     me.last_rune = dict(getattr(st, "last_rune", {}) or {})
     me.has_legendary_quest = bool(ours.as_dict().get("quests"))
+    # 测试里的假 state 可能没有 opp_id，按 our_id 补，和 GameState 的取值一致
+    opp_pid = getattr(st, "opp_id", 3 - st.our_id)
+    bottles = getattr(st, "glowfly_bottle", {}) or {}
+    me.glowfly_bottle = int(bottles.get(st.our_id, 0) or 0)
+    them.glowfly_bottle = int(bottles.get(opp_pid, 0) or 0)
+    leaf = getattr(st, "shadowleaf_bottle", {}) or {}
+    me.shadowleaf_bottle = int(leaf.get(st.our_id, 0) or 0)
+    them.shadowleaf_bottle = int(leaf.get(opp_pid, 0) or 0)
     zhaoshi = getattr(st, "zhaoshi", {}) or {}
     me.zhaoshi_count = int(zhaoshi.get("our", 0) or 0)
     them.zhaoshi_count = int(zhaoshi.get("opp", 0) or 0)
     board = Board([me, them], turn=max(1, st.turn), active=0 if st.effective_turn_owner() == st.our_id else 1,
                   cards=st.cards)
     return board
+
+
+def _mulligan_hand(cards, hand_views: list[dict]) -> list:
+    """起手牌全部来自卡组，只排除幸运币和不可收集的衍生牌。
+
+    不用 cards.is_token：它按 id 后缀（t/t1）会把真卡误判成衍生物，
+    实测 TIME_850t1 血斗士瓦莉拉因此从留牌窗里消失。
+    """
+    return [c for c in (cards.get(v.get("id") or "") for v in hand_views)
+            if c and c.name != "幸运币" and getattr(c, "collectible", True)]
 
 
 def _by_hand_order(hand: list[Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -240,6 +273,42 @@ def _fill_mulligan_from_advice(mull: dict, cards) -> None:
 
 
 _COIN_NAMES = frozenset({"幸运币", "The Coin"})
+
+
+def _board_snapshot(board: Board, cards: CardDB | None) -> dict[str, Any]:
+    """复盘用的当下场面快照：只留随从关键字段，逐回合写进 games.jsonl。"""
+
+    def unit_view(u: Unit) -> dict[str, Any]:
+        card = cards.get(u.card_id) if (cards and u.card_id) else None
+        v = {"name": u.name, "atk": u.atk, "hp": u.hp, "card_id": u.card_id,
+             "cost": card.cost if card is not None else 0}
+        for key in ("taunt", "divine", "lifesteal", "windfury", "rush", "dormant"):
+            if getattr(u, key, False):
+                v[key] = True
+        return v
+
+    def weapon_view(w: Unit | None) -> dict[str, Any] | None:
+        return {"name": w.name, "atk": w.atk, "durability": w.hp} if w is not None else None
+
+    views = []
+    for side in board.sides:
+        live = [u for u in side.board if getattr(u, "alive", True)]
+        views.append(([unit_view(u) for u in live], weapon_view(side.weapon),
+                      sum(u.atk for u in live)))
+    return {"our": views[0][0], "opp": views[1][0],
+            "our_weapon": views[0][1], "opp_weapon": views[1][1],
+            "our_atk": views[0][2], "opp_atk": views[1][2]}
+
+
+def _turn_as_dict(rec: Any) -> dict[str, Any]:
+    """没有场面快照的旧回合不写 board 键，免得复盘里多一个空的 None。"""
+    snap = getattr(rec, "board", None)
+    d = asdict(rec)
+    if snap is None:
+        d.pop("board", None)
+    else:
+        d["board"] = snap
+    return d
 
 
 def _count_playable(hand, mana: int, cards_ref=None) -> int:
@@ -451,8 +520,7 @@ class Advisor:
             and len(ours.hand) >= 3
         )
         if (st.phase == "mulligan" or need_fallback) and ours.hand:
-            hand = [c for c in (self.cards.get(v.get("id") or "") for v in ours.hand)
-                    if c and not self.cards.is_token(c.id) and c.name != "幸运币"]
+            hand = _mulligan_hand(self.cards, ours.hand)
             # 客户端留牌阶段常不给 cardId，这里解析出来是空的；别用空手牌算出一份
             # 空建议后把 _mulligan_shown 置真，否则进对局后 need_fallback 永远不再补算
             if hand:
@@ -678,6 +746,7 @@ class Advisor:
             "lethal": bool(lethal["lethal"]),
             "lethal_damage": int(lethal["damage"]),
             "lines": lines,
+            "board_snapshot": _board_snapshot(board, self.cards),
         }
 
     def _ensure_deck(self, st: GameState) -> None:
@@ -813,6 +882,20 @@ class Advisor:
     def _defense(self, st: GameState, pred: Prediction, snap: dict[str, Any]) -> list[str]:
         """「怎么防对面的针对牌」：把威胁翻译成具体动作，而不是只报概率。"""
         out: list[str] = []
+        if st is not None:
+            opp_r = getattr(st, "opp_runes_played", {}) or {}
+            opp_blood = int(opp_r.get("blood", 0) or 0)
+            opp_class = (st.sides()[1].class_en or "").upper()
+            ours, _ = st.sides()
+            # 场面视图可能是 dict（真实快照）或 Unit（测试/模拟），血量按两种取法兼容
+            board_hps = [(u.get("hp") if isinstance(u, dict) else getattr(u, "hp", 0)) or 0
+                         for u in ours.board]
+            low_hp = min([ours.health + ours.armor] + [h for h in board_hps if h > 0])
+            steal = 6 + opp_blood
+            ghuun_remaining = (pred.remaining if pred is not None else None) or {}
+            could_ghuun = float(ghuun_remaining.get("BE_287", 0) or 0) > 0
+            if opp_class == "DEATHKNIGHT" and could_ghuun and steal >= low_hp:
+                out.append(f"防戈霍恩：最低血目标只剩 {low_hp}，对面戈霍恩能偷 {steal} 点（6+鲜血符文 {opp_blood}），可能直接斩杀")
         aoe = float(getattr(pred, "aoe_risk", 0) or 0)
         rem = float(getattr(pred, "removal_risk", 0) or 0)
         board = (snap.get("our") or {}).get("board") or []
@@ -864,8 +947,12 @@ class Advisor:
         road = (advice.get("lines") or [{}])[0].get("title") or ""
         if self._turn_rec is None or self._turn_rec.turn != st.turn:
             if self._turn_rec is not None and not self._turn_rec.killed:
-                self._game_turns.append(asdict(self._turn_rec))
+                self._game_turns.append(_turn_as_dict(self._turn_rec))
             ours, opp = st.sides()
+            extras = _turn_extras(st, advice)
+            snap = advice.get("board_snapshot")
+            if snap is not None:
+                extras["board"] = snap
             self._turn_rec = review_mod.TurnRecord(
                 turn=st.turn,
                 lethal_available=bool(advice.get("lethal")),
@@ -876,7 +963,7 @@ class Advisor:
                 our_hp=ours.health,
                 opp_hp=opp.health,
                 advice=road,
-                **_turn_extras(st, advice),
+                **extras,
             )
         else:
             ours, opp = st.sides()

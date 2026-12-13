@@ -44,6 +44,7 @@ class TurnRecord:
     advice_detail: list[str] = field(default_factory=list)  # 当回合前 3 条建议
     discovers: list[dict[str, Any]] = field(default_factory=list)
     hero_targets: list[dict[str, Any]] = field(default_factory=list)
+    board: dict[str, Any] | None = None                       # 回合开始时的场面快照
 
 
 @dataclass
@@ -79,10 +80,14 @@ def summarize(game: dict[str, Any]) -> list[str]:
     if over:
         names = "、".join(f"第 {t['turn']} 回合" for t in over[:3])
         out.append(f"手牌已满：{names}（10 张时再过牌会烧牌）")
-    # 空过回合：手里有能打的牌却没出牌。第 1 回合和赢了的那回合不算。
+    # 空过回合：手里有能打的牌却没出牌。第 1 回合和赢了的那回合不算；
+    # 赢局的最后一回合可能对手提前投降，根本没轮到我们出牌。
+    last_turn = turns[-1].get("turn") if turns else None
+    won = game.get("result") == "win"
     idle = [t for t in turns
             if (t.get("playable") or 0) > 0 and not t.get("actions")
-            and not t.get("killed") and t.get("turn", 0) > 1]
+            and not t.get("killed") and t.get("turn", 0) > 1
+            and not (won and t.get("turn") == last_turn)]
     if idle:
         names = "、".join(f"第 {t['turn']} 回合" for t in idle[:3])
         out.append(f"空过回合：{names}（有可打的牌但没出牌）")

@@ -146,24 +146,18 @@ class SplitSemanticsTest(unittest.TestCase):
         self.assertAlmostEqual(score_of({"cost_delta_self": -2}) - base, 1.0)
         self.assertAlmostEqual(score_of({"cost_delta_opp": 2}) - base, 2.0)
 
-    def test_known_delta_is_only_three_unmodelled_transform_cards(self):
-        """任务书用例 5 的诚实版本：只有这 3 张纯变形牌掉出已建模集合。
+    def test_known_set_does_not_shrink_after_cost_split(self):
+        """费用拆分后 known 集合不能变小：只能增、不能减。
 
-        统一着装 / 升腾 / 可信的伪装只做「变形为费用+N 的随从」，引擎没有变形
-        字段，删掉错误的 mana 后如实退回 known=False。任务书原话是「只增不减」，
-        但这里塞任何数值都是错数字（AGENTS.md：不可控的东西降级为「未知」），
-        所以不硬凑数字，而是把差异钉死为这 3 张、不许有第 4 张。
-
+        统一着装等变形牌已在新规则里建模（transform_bump），新旧表 known 集合一致。
         绝对张数不能钉死：data/effects.json 会被「AI 补规则」持续追加，
-        每补一条就可能多几张 known。这里只比**差集**。
+        每补一条就可能多几张 known。这里只比**差集**，不许有牌掉出已建模集合。
         """
         now = json.loads(EFFECTS_JSON.read_text(encoding="utf-8"))
         before = _known_with(_old_full_table())
         after = _known_with(now)
-        id_to_name = {c.id: c.name for c in db().by_id.values()}
-        lost = {id_to_name[i] for i in before - after}
-        self.assertEqual(lost, {"统一着装", "升腾", "可信的伪装"})
-        self.assertEqual(after - before, set())  # 没有新牌被误判成未建模
+        self.assertEqual(before - after, set())  # 没有牌从 known 掉成未建模
+        self.assertEqual(after - before, set())  # 新旧表 known 集合一致
 
 
 class PlanningRegressionTest(unittest.TestCase):

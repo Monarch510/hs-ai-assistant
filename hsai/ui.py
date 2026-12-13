@@ -509,7 +509,11 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
             if key.startswith("mull"):
                 idx = self._mull_index(key)
                 if 0 <= idx < len(self._mull_pos):
-                    self._mull_pos[idx] = list(self._panes[key]["pos"])
+                    # auto 的坐标是算出来的，存成手动位置会让下一局换张数也永不重排
+                    if idx < len(self._mull_auto) and self._mull_auto[idx]:
+                        self._mull_pos[idx] = [-1, -1]
+                    else:
+                        self._mull_pos[idx] = list(self._panes[key]["pos"])
         data = _load_state()
         data.update({
             "x": self.pos[0], "y": self.pos[1], "w": self.width, "layout": LAYOUT_VERSION,

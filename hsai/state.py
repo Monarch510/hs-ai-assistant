@@ -25,7 +25,7 @@ from .state_types import (
     T_ZONE, T_CONTROLLER, T_ATK, T_HEALTH, T_DAMAGE, T_PLAYER_ID,
     T_PLAYSTATE, T_TURN, T_CURRENT_PLAYER, T_RESOURCES, T_RESOURCES_USED,
     T_MAXRESOURCES, T_TEMP_RESOURCES, T_ARMOR, T_TAUNT, T_DIVINE_SHIELD, T_COST,
-    T_HERO_ENTITY, T_ATTACKS_THIS_TURN,
+    T_NUM_TURNS_IN_HAND, T_HERO_ENTITY, T_ATTACKS_THIS_TURN, T_CORPSES,
     ZONE_PLAY, ZONE_DECK, ZONE_HAND, ZONE_GRAVE, ZONE_SECRET, ZONE_SETASIDE,
     Entity, Side, _EFFECT_CACHE, _cached_effect, _clean_text, _int,
 )
@@ -82,6 +82,8 @@ class GameState:
         self.feed: deque[dict[str, Any]] = deque(maxlen=24)
         # 已经离手的实体：防止「过期的引用行」把打出的牌又塞回手牌
         self._left_hand: set[int] = set()
+        # 真正上过场的实体：发现/抉择的未选选项会被销毁进墓地，但从没上场
+        self._ever_board: set[int] = set()
         # (谁, 实体 id) -> 记录时的回合号。同一张牌在同一回合只记一次：
         # 两条管线会把同一次出牌打印两遍，间隔可能超过几条记录。
         self._fed: dict[tuple[str, int], int] = {}
@@ -133,6 +135,20 @@ class GameState:
         # 本局我方打出的符文（戈霍恩偷血按鲜血符文计数加成）
         self.runes_played: dict[str, int] = {"blood": 0, "frost": 0, "unholy": 0}
         self.last_rune: dict[str, int] = {}
+        # 对手打出的符文：对手戈霍恩的偷血威胁也按鲜血符文加成
+        self.opp_runes_played: dict[str, int] = {"blood": 0, "frost": 0, "unholy": 0}
+        # 对手每回合出牌数（飞车劫掠按上回合数估复制张数）
+        self.opp_plays: dict[int, int] = {}
+        # 我方本局残骸数（残骸遍野按此算伤害）
+        self.corpses: int = 0
+        # 影叶入侵：player_id -> 存入瓶子的溢出伤害（10 − 实际伤害）
+        self.shadowleaf_bottle: dict[int, int] = {}
+        # 刚打出影叶入侵、还没等到伤害事件的玩家（等那个事件算溢出）
+        self._shadowleaf_pending: dict[int, int] = {}
+        # 本回合从牌库进手的实体（误炸「快枪」按手牌里有没有这类牌判）
+        self._drawn_this_turn: set[int] = set()
+        # 萤光虫群溢出存瓶：player_id -> 数量（虫群 10 只，场上限 7）
+        self.glowfly_bottle: dict[int, int] = {}
         # 本局实付 2 费的牌数（青玉守卫按这个数给拿到的牌减费）
         self.two_cost_played: int = 0
         # 兆示：每方每局一个全局计数，衍生随从的发现费用按次数升档
@@ -434,12 +450,29 @@ class GameState:
             # 含义不同（那个玩家的第几个回合），读错会把回合数搞乱。
             if eid == 1 and val != self.turn:
                 self.turn = val
+                self._drawn_this_turn.clear()   # 误炸「快枪」只认本回合抽到的牌
                 # 新回合开始就清掉结束阶段：日志缺下一条 STEP 时，
                 # 不能让界面一直挂着「回合已结束」、把后面的建议全屏蔽。
                 self.turn_ending = False
                 self._note(f"第 {val} 回合")
             elif self.turn == 0:
                 self.turn = val
+        elif tag == T_DAMAGE and eid and self._shadowleaf_pending:
+            # 影叶入侵存瓶：紧随其后的伤害事件给出实际伤害，溢出＝10−实际伤害
+            caster = 3 - e.controller if e.controller in (1, 2) else None
+            pid = caster if caster in self._shadowleaf_pending else None
+            if pid is None and len(self._shadowleaf_pending) == 1:
+                pid = next(iter(self._shadowleaf_pending))
+            if pid is not None:
+                actual = _int(val)
+                if actual is None:
+                    # 伤害值读不到时按目标血量兜底，别把溢出算成满 10
+                    actual = min(10, e.health or 10)
+                self.shadowleaf_bottle[pid] = max(0, 10 - actual)
+                self._shadowleaf_pending.pop(pid, None)
+        elif tag == T_CORPSES and eid == self.player_ids.get(self.our_id):
+            # 玩家实体上的 CORPSES 标签：残骸遍野按本局残骸数算伤害
+            self.corpses = max(0, _int(val) or 0)
         elif tag == T_CURRENT_PLAYER:
             # 两种日志方言都要认：
             #   老式：GameEntity 上直接写 player_id（value=2 表示轮到玩家 2）
@@ -763,12 +796,16 @@ class GameState:
 
     def _on_zone_change(self, e: Entity, prev: int, new: int) -> None:
         self._track_visibility(e)
+        if prev == ZONE_DECK and new == ZONE_HAND and e.controller == self.our_id:
+            self._drawn_this_turn.add(e.id)   # 误炸「快枪」：本回合抽到的牌
         if e.controller == self.our_id and new == ZONE_HAND:
             self._infer_first_player()
         # 任务牌/奥秘从手牌直接进 SECRET 区，不进 PLAY，也是一次真实出牌
         is_play = (new == ZONE_PLAY and e.zone != prev) or (new == ZONE_SECRET and prev == ZONE_HAND)
         if new in (ZONE_PLAY, ZONE_SECRET):
             self._left_hand.add(e.id)
+        if new == ZONE_PLAY:
+            self._ever_board.add(e.id)
         elif new == ZONE_HAND:
             self._left_hand.discard(e.id)
             if e.controller in (self.our_id, self.opp_id):
@@ -779,11 +816,28 @@ class GameState:
             e.zone_pos = None      # 离场就清掉位置，避免下次入场时带着旧位置
         if is_play:
             self.played_turn[e.id] = self.turn
+            card = self.cards.get(e.card_id) if self.cards else None
+            # 虫群溢出存瓶按出牌前的场上随从数算：召唤随从是后续事件，此刻还没进场
+            if e.card_id == "WW_052":
+                pid = e.controller
+                pre = sum(1 for x in self.entities.values()
+                          if x.id != 1 and x.controller == pid and self._is_minion(x))
+                self.glowfly_bottle[pid] = 10 - min(10, max(0, 7 - pre))
+            elif e.card_id == "WW_052t2":
+                self.glowfly_bottle[e.controller] = 0
+            # 影叶入侵：等紧随其后的伤害事件算溢出存瓶；瓶子打出即清零
+            elif e.card_id == "WW_393":
+                self._shadowleaf_pending[e.controller] = 10
+            elif e.card_id == "WW_393t":
+                self.shadowleaf_bottle[e.controller] = 0
+            counted = False
             if e.controller == self.opp_id:
+                self.opp_plays[self.turn] = self.opp_plays.get(self.turn, 0) + 1
                 self._bind_by_action(e.controller)
                 name = self._name(e.card_id)
                 if name:
                     if self._push_feed("opp", e.card_id, name, e.id):
+                        counted = True
                         # 衍生物（召唤出来的随从、幸运币）不在对手卡组里，不能进
                         # revealed —— 否则学出来的原型会变成「40 张的卡组」，
                         # 而且靠「牌多所以解释得多」赢下覆盖率比较。
@@ -792,7 +846,6 @@ class GameState:
                             if e.card_id not in self.revealed_opp_order:
                                 self.revealed_opp_order.append(e.card_id or "?")
                                 self.revealed_turns[e.card_id or "?"] = self.turn
-                        card = self.cards.get(e.card_id) if self.cards else None
                         # 一张兆示牌算一次，衍生随从的发现费用按次数升档
                         if card and "兆示" in (card.text or ""):
                             self.zhaoshi["opp"] += 1
@@ -802,26 +855,33 @@ class GameState:
                 name = self._name(e.card_id)
                 if name:
                     if self._push_feed("our", e.card_id, name, e.id):
+                        counted = True
                         self._note(f"我方打出 {name}")
                         if e.card_id:
                             self.our_played.append(e.card_id)
                             self.turn_actions.setdefault(self.turn, []).append(f"打出 {name}")
-                            card = self.cards.get(e.card_id) if self.cards else None
                             # 一张兆示牌算一次，衍生随从的发现费用按次数升档
                             if card and "兆示" in (card.text or ""):
                                 self.zhaoshi["our"] += 1
-                            runes = (card.rune_cost or {}) if card else {}
-                            counts = {k: _norm_cost(runes.get(k)) for k in ("blood", "frost", "unholy")}
-                            if any(counts.values()):
-                                for k, n in counts.items():
-                                    self.runes_played[k] += n
-                                self.last_rune = dict(runes)
-                            # 按实付费计数：减费后 2 费才算，原始 2 费但被减到 1 的不算
-                            cost = _int(e.tags.get(T_COST))
-                            if cost is None:
-                                cost = card.cost if card is not None else None
-                            if cost == 2:
-                                self.two_cost_played += 1
+            if counted:
+                # 符文按出牌方分别累计：双方戈霍恩都按本方已打出的鲜血符文加成
+                runes = (card.rune_cost or {}) if card else {}
+                counts = {k: _norm_cost(runes.get(k)) for k in ("blood", "frost", "unholy")}
+                if any(counts.values()):
+                    if e.controller == self.our_id:
+                        target = self.runes_played
+                        self.last_rune = dict(runes)
+                    else:
+                        target = self.opp_runes_played
+                    for k, n in counts.items():
+                        target[k] += n
+                if e.controller == self.our_id:
+                    # 按实付费计数：减费后 2 费才算，原始 2 费但被减到 1 的不算
+                    cost = _int(e.tags.get(T_COST))
+                    if cost is None:
+                        cost = card.cost if card is not None else None
+                    if cost == 2:
+                        self.two_cost_played += 1
         elif new == ZONE_GRAVE:
             if e.controller == self.opp_id:
                 self._track_visibility(e)
@@ -1034,6 +1094,10 @@ class GameState:
         tname = self._name(tref.get("card_id")) if tref.get("card_id") else ""
         if tname:
             self.turn_actions.setdefault(self.turn, []).append(f"英雄技能 {tname}")
+        else:
+            # 加甲/抽牌这类无目标技能没有 target_ref，也要记下打出了什么
+            self.turn_actions.setdefault(self.turn, []).append(
+                f"英雄技能 {self._name(cid) or '英雄技能'}")
         if tgt is None:
             return
         tgt_card = self.cards.get(tgt.card_id) if (self.cards and tgt.card_id) else None
@@ -1224,7 +1288,9 @@ class GameState:
                 self._opp_drawn_estimated = True
                 s.deck_estimated = True
             s.deck_count = max(0, self.deck_size - drawn)
-        s.graveyard = [self._grave_view(e) for e in grave if e.card_id]
+        # 发现/抉择的未选选项会被销毁进 GRAVEYARD，但它们从没上场，不能当复活目标
+        s.graveyard = [self._grave_view(e) for e in grave
+                       if e.card_id and e.id in self._ever_board]
         # 隐藏奥秘没有 cardId：用空位占位，数量照样要算进去。
         # 已知牌排在前面，界面读列表时顺序稳定。
         known = [x["id"] for x in secrets if x.get("id")]
@@ -1375,6 +1441,8 @@ class GameState:
             "attackable": e.tags.get("ATTACKABLE"),
             "woke_turn": self.woke_turn.get(e.id),
             "attacks_used": _int(e.tags.get(T_ATTACKS_THIS_TURN)) or 0,
+            "turns_in_hand": _int(e.tags.get(T_NUM_TURNS_IN_HAND)) or 0,
+            "drawn_this_turn": e.id in self._drawn_this_turn,
             "played_turn": self.played_turn.get(e.id),
             "turn_now": self.turn,
             "keyword": card.keyword_cn if card else "",

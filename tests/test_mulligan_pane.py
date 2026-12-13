@@ -164,6 +164,8 @@ class DragTest(_Case):
 
 class PersistTest(_Case):
     def test_mull_position_roundtrip(self) -> None:
+        self.ov._mull_auto[0] = False
+        self.ov._mull_auto[3] = False
         self._pane("mull0")["pos"] = [111, 222]
         self._pane("mull3")["pos"] = [333, 444]
         self.ov._persist()
@@ -173,6 +175,20 @@ class PersistTest(_Case):
         self.assertEqual((data["mull3_x"], data["mull3_y"]), (333, 444))
         self.assertNotIn("mull_x", data)
         self.assertNotIn("mid_x", data)
+
+    def test_auto_mull_positions_are_not_persisted(self) -> None:
+        # auto 的坐标是算出来的：拖过才写盘，否则下一局换张数也不会重排（真实踩过）
+        self.assertTrue(self.ov._mull_auto[0])
+        self._pane("mull0")["pos"] = [111, 222]
+        self.ov._persist()
+        data = json.loads(self.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["mull0_x"], -1)
+        self.assertEqual(data["mull0_y"], -1)
+        ov = Overlay(self.db, demo=True)
+        try:
+            self.assertIs(ov._mull_auto[0], True)
+        finally:
+            ov.quit()
 
     def test_old_mull_layout_resets_mull_positions(self) -> None:
         self.state_path.write_text(json.dumps({

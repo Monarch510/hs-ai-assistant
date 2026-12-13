@@ -42,11 +42,16 @@ def _pattern_effect(text: str, raw_text: str = "") -> "Effect | None":
             if isinstance(raw, str) and raw.lstrip("-").startswith("$"):
                 neg = raw.startswith("-")
                 key = raw.lstrip("-")[1:]
+                idx = int(key[2:] if key.startswith("cn") else key)
+                # 规则表可能被 mock 改过（同名规则正则组数变了）；引用不存在的组时
+                # 降级为 0，别让一条坏规则把整个卡库的 parse 打崩
+                if idx > m.re.groups:
+                    return 0
                 if key.startswith("cn"):
-                    token = m.group(int(key[2:]))
+                    token = m.group(idx)
                     v = _CN_NUM_EXTRA.get(token, 1)
                 else:
-                    v = int(m.group(int(key)))
+                    v = int(m.group(idx))
                 return -v if neg else v
             return raw
 
@@ -173,7 +178,15 @@ class Effect:
     draw_discount: int = 0   # 抽到的牌减费多少
     summon_n: int = 0        # 召唤几个（腐臭吞噬者邪术变体）
     summon_cost: int = 0     # 召唤物的费用
+    summon_cost_growth: int = 0  # 每在手里过一回合，召唤物费用 +N
     summon_costs: list[int] = field(default_factory=list)  # 一牌多费用：各召唤一个同费随从
+    divine_shield: bool = False   # 给目标随从/英雄圣盾
+    bonus_only: bool = False      # 基础 0 伤害，仅靠法术伤害加成（蛇油）
+    random_damages: tuple[int, ...] = ()  # 依次打随机随从的多段伤害（误炸 3/2/1）
+    grant_lifesteal: bool = False  # 给目标随从吸血（警务光环）
+    duration_turns: int = 0       # 光环持续回合（仅 note，不参与结算）
+    transform_bump: int = 0       # 变形为费用 +N 的随从并复制（统一着装）
+    arms_adjacent: bool = False   # 本回合下一个法术波及相邻随从（电流导联）
     discover: int = 0        # 发现/获取几张：0 没有，1 一张，2 拿两张（表里也写数字）
     discover_cost: int = 0   # 发现随从的消耗档位（兆示衍生随从）
     zhaoshi_tier: bool = False  # 发现消耗随兆示次数翻倍
@@ -192,6 +205,8 @@ class Effect:
             or self.summon_count > 1 or self.mana or self.armor or self.discover
             or self.steal_hp_base or self.cost_if_legendary
             or self.destroy_n or self.draw_n or self.summon_n or self.summon_costs
+            or self.divine_shield or self.random_damages or self.grant_lifesteal
+            or self.transform_bump or self.arms_adjacent
         )
 
 
@@ -307,6 +322,7 @@ def parse_effect(card: Card) -> Effect:
     # 避免把占位符默认值误当成真实伤害打到全库同类牌上
     if (m := _DMG_AMOUNT_RE.search(text)) and "{0}" not in raw_text:
         eff.damage = int(m.group(1))
+        eff.bonus_only = eff.damage == 0  # 蛇油：基础 0 伤害，只靠法术伤害加成
         eff.aoe = "所有" in text
         if "所有随从" in text:
             eff.scope = "all_minions"
@@ -345,6 +361,44 @@ def parse_effect(card: Card) -> Effect:
     # 条件减费：控制传说牌时本牌变为固定费用（文本已去 <b> 标签）
     if m := re.search(r"如果你控制着传说牌，本牌的法力值消耗为（(\d+)）点", text):
         eff.cost_if_legendary = int(m.group(1))
+    # 圣盾：给角色/随从套盾，英雄也吃得到（神圣佳酿）
+    if "获得圣盾" in text:
+        eff.divine_shield = True
+        eff.scope = "target"
+    # 误炸：三段随机伤害；「快枪」是本回合从牌库抽到时合并到一处（目标由玩家定）
+    if "对随机随从分别造成" in text:
+        nums = tuple(int(x) for x in re.findall(r"\$?(\d+)点", text)[:3])
+        if getattr(card, "drawn_this_turn", False):
+            eff.damage = sum(nums)
+            eff.scope = "target"
+            eff.note = "快枪：三段合并到同一目标"
+        else:
+            eff.random_damages = nums
+            eff.scope = "random_enemies"
+    # 警务光环：最左边随从 +2/+0 并获得吸血（持续回合不结算）
+    if "你最左边的随从拥有" in text:
+        eff.buff_atk = 2
+        eff.grant_lifesteal = True
+        eff.duration_turns = 3
+        eff.scope = "friendly_leftmost"
+    # 统一着装：变形为费用 +N 的随从并复制（变形由 apply_effect 结算）
+    if "随机变形成为一个法力值消耗增加" in text:
+        m = re.search(r"法力值消耗增加（(\d+)）点", text)
+        eff.transform_bump = int(m.group(1)) if m else 1
+        eff.scope = "target"
+    # 电流导联：本回合下一个法术波及相邻随从（adjacent 由 apply_action 结算）
+    if "还会以相邻的随从为目标" in text:
+        eff.arms_adjacent = True
+        eff.scope = "none"
+    # 残骸遍野：伤害取决于本局残骸数，卡面读不到就按 0 兜底
+    if "造成等同于你的残骸数量的伤害" in text and "随从" in text:
+        eff.damage = getattr(card, "corpses", 0) or 0
+        eff.scope = "target"
+        eff.minion_only = True
+    # 飞车劫掠：复制对手上回合用过的牌，按张数近似成抽牌（兜底 1 张）
+    if "获取你的对手上回合使用的每张卡牌" in text:
+        eff.draw = max(1, getattr(card, "opp_plays_last_turn", 0) or 0)
+        eff.note = "按复制数近似抽牌"
     # 抉择分支的纯召唤句：整句锚避免误伤「随机召唤一个法力值消耗为（N）的随从」带前后文的牌
     m = re.fullmatch(r"随机召唤一个法力值消耗为（(\d+)）的随从。?", text)
     if m:
@@ -501,6 +555,12 @@ def parse_effect(card: Card) -> Effect:
             eff.heal = extra.heal
         if extra.draw and not eff.draw:
             eff.draw = _as_int(extra.draw)
+        # 新字段从表规则同步到 eff（最早表里已有这些规则，但 copy 段没搬字段）
+        for _name in ("divine_shield", "bonus_only", "random_damages", "grant_lifesteal",
+                      "transform_bump", "arms_adjacent", "duration_turns"):
+            _v = getattr(extra, _name, None)
+            if _v and not getattr(eff, _name):
+                setattr(eff, _name, _v)
         if extra.buff_atk and not eff.buff_atk:
             eff.buff_atk, eff.buff_hp = extra.buff_atk, extra.buff_hp
         if extra.buff_hp and not eff.buff_hp:
@@ -537,6 +597,8 @@ def parse_effect(card: Card) -> Effect:
             eff.summon_n = _as_int(extra.summon_n)
         if extra.summon_cost and not eff.summon_cost:
             eff.summon_cost = _as_int(extra.summon_cost)
+        if extra.summon_cost_growth and not eff.summon_cost_growth:
+            eff.summon_cost_growth = _as_int(extra.summon_cost_growth)
         if isinstance(extra.summon_costs, (list, tuple)) and not eff.summon_costs:
             # 表规则按 $n 替换后已是 int；防字符串混进数值字段
             eff.summon_costs = [_as_int(c) for c in extra.summon_costs]
@@ -631,12 +693,21 @@ def parse_effect(card: Card) -> Effect:
     eff.known = bool(
         eff.damage or eff.heal or eff.draw or eff.buff_atk or eff.buff_hp
         or eff.hero_atk_bonus
-        or eff.destroy or eff.summon_atk or eff.summon_hp or eff.summon_count > 1
+        or eff.destroy or eff.summon_atk or eff.summon_hp
+        # 表规则明确「召唤到己方场上 1 只」也算已知：这类牌的价值在召唤本身，token 身材写不写得出是另一回事
+        # 判 extra 而非 eff：eff.scope 只在 damage/destroy 分支合并表值，且 summon_count 默认就是 1
+        or (extra is not None and _as_int(extra.summon_count) >= 1 and extra.scope == "friendly")
         or eff.freeze or eff.mana or eff.armor
         or eff.cost_delta_self or eff.cost_delta_opp or eff.cost_if_legendary
         or eff.discover or eff.steal or eff.set_hp or eff.steal_hp_base
         or eff.destroy_n or eff.draw_n or eff.summon_n or eff.summon_costs
+        or eff.divine_shield or eff.bonus_only or eff.random_damages
+        or eff.grant_lifesteal or eff.transform_bump or eff.arms_adjacent
+        or eff.minion_only  # 残骸遍野：伤害取决于残骸数，本局为 0 也算已建模
     ) or card.type in ("MINION", "WEAPON", "HERO", "LOCATION")
+    # 美味奶酪：召唤物费用随在手回合数成长，加在表规则给出的基础上
+    if eff.summon_cost and eff.summon_cost_growth and card.turns_in_hand:
+        eff.summon_cost += eff.summon_cost_growth * max(0, int(card.turns_in_hand))
     if not eff.known:
         eff.note = "效果未能建模"
     return eff
