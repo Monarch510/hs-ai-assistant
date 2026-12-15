@@ -74,6 +74,11 @@ class ReviewPanel:
         """本局复盘的工作单；没有上一局时返回空串。"""
         return review_mod.render_work_order(self._last_review or {}, [])
 
+    def _pending_key(self, rows) -> tuple:
+        """提示描述的那份内容 = 有没有本局复盘 + 待补哪些牌；变了提示就作废。"""
+        return (bool(self._last_review),
+                tuple(sorted(str(r.get("id") or r.get("name")) for r in rows)))
+
     def _render_pending_line(self, parent) -> None:
         """待补规则的牌 / 本局复盘工作单：一行计数 + 一个「去 DSH 处理」。
 
@@ -85,6 +90,10 @@ class ReviewPanel:
         except OSError:
             rows = []
         has_review = bool(self._last_review)
+        # 「已复制复盘工作单…」是一次性确认，只在它描述的那份内容还在时显示
+        if (getattr(self, "_pending_notice", "")
+                and self._pending_key(rows) != getattr(self, "_pending_notice_key", None)):
+            self._pending_notice = ""
         if not rows and not has_review:
             return
         row = tk.Frame(parent, bg=PANEL)
@@ -134,4 +143,5 @@ class ReviewPanel:
         else:
             self._pending_notice = f"已复制复盘工作单（待补 {len(rows)} 张），打开 DSH 按 Ctrl+V 粘贴"
             self._log("DSH 复盘内容已复制到剪贴板")
+        self._pending_notice_key = self._pending_key(rows)
         self._render_last_review()   # 复盘期 _tick 只画一次，得自己重画才能看到结果

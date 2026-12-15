@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from .cards import Card
 from .model_effects import parse_effect
+from .tag_weights import tag_weights
 
 AXES = ("场面", "资源", "伤害", "治疗")
 
@@ -164,8 +165,6 @@ def _situation_weights(s) -> dict[str, float]:
     取平均而非求和，避免「场面占 4 类」天然比「治疗占 2 类」权重大。
     快攻/控制的方向已由 tag_weights 的 our_aggro/our_control 信号体现，不再叠加。
     """
-    from .tag_weights import tag_weights
-
     tw = tag_weights(s)
     return {
         axis: sum(tw[t] for t in tags) / len(tags)

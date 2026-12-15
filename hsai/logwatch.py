@@ -171,6 +171,13 @@ def log_config_targets(extra_roots: Iterable[Path] = (), *, include_ambient: boo
             out.append(root)
     return out
 
+def _write_atomic(target: Path, text: str) -> None:
+    """先写临时文件再 os.replace：半截写入会直接毁掉用户已有的 log.config。"""
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, target)
+
+
 def setup_log_config(extra_roots: Iterable[Path] = (), *, dry_run: bool = False,
                      include_ambient: bool = True) -> list[tuple[Path, str]]:
     """写 log.config。返回 [(路径, 结果说明)]。
@@ -190,13 +197,13 @@ def setup_log_config(extra_roots: Iterable[Path] = (), *, dry_run: bool = False,
                 if not dry_run:
                     backup = root / "log.config.bak"
                     if not backup.exists():
-                        backup.write_text(existing, encoding="utf-8")
+                        _write_atomic(backup, existing)
                 if not dry_run:
-                    target.write_text(LOG_CONFIG_BODY, encoding="utf-8")
+                    _write_atomic(target, LOG_CONFIG_BODY)
                 results.append((target, "已覆盖并备份为 log.config.bak"))
             else:
                 if not dry_run:
-                    target.write_text(LOG_CONFIG_BODY, encoding="utf-8")
+                    _write_atomic(target, LOG_CONFIG_BODY)
                 results.append((target, "已创建"))
         except OSError as exc:
             results.append((target, f"写入失败：{exc}"))
@@ -318,4 +325,3 @@ class PowerLogWatcher:
         if changed:
             self.version += 1
         return changed
-

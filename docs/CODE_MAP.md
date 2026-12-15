@@ -11,7 +11,7 @@
 
 ## 1. 门面 + 子模块
 
-以下 5 个是**门面**：函数按职责拆进同名前缀子模块，门面把符号原样 re-export，import 面不变、测试不改。
+以下 9 个是**门面**：函数按职责拆进同名前缀子模块，门面把符号原样 re-export，import 面不变、测试不改。
 
 | 门面 | 职责 | 实现在子模块 |
 |---|---|---|
@@ -20,6 +20,12 @@
 | `state.py` | 事件 → 对局状态 | `state_types`（`board_from_state` 本体仍留在 `advisor.py`） |
 | `advisor.py` | 组装快照 | `advisor_config` / `advisor_board_helpers` |
 | `ui.py` | 悬浮窗 | `ui_theme` / `ui_text` / `ui_state` / `ui_ai` / `ui_review` / `ui_widgets` / `ui_render` |
+| `meta.py` | 卡组原型库（一个原型一个文件） | `meta_types` / `meta_naming` / `meta_cluster`（**例外**：`meta_box` 不由门面 re-export，`cli_meta.py` 直接 import 它） |
+| `learn.py` | 权重自对弈优化 | `learn_weights` / `learn_optimize` |
+| `infer.py` | 对手卡组预判 | `infer_types`（`DeckPredictor` 本体留在门面） |
+| `cli.py` | 命令行入口 | `cli_boot` + `cli_*` 各命令（`main` 的 argparse 装配留在门面） |
+
+`tags.py` 与 `tags_ai.py` **不算**门面：`tags_ai` 是同前缀的兄弟模块，`tags.py` 里没有一句 `from .tags_ai import`，两边各是各的入口。
 
 **规则：改哪一块去对应子模块，别在门面加实现。**
 
@@ -28,7 +34,7 @@
 ## 2. 三条拆模块不变量（破了不报错，只是行为悄悄不对）
 
 1. **可写模块全局必须留在门面**：`model._EFFECT_TABLE` / `effect_table()` / `_DB` / `set_card_db()`、`state._EFFECT_CACHE`、`advisor._PASSIVE_RULE`，以及 `ui` 上的 `STATE_PATH` / `LAST_REVIEW_JSON`（`tests/_ui_support.py` 赋值）与 `ADVICE_LOG_JSONL`（测试 `mock.patch` 改道）。子模块读它们要在函数内部 `from . import <门面>` 回查，**不能 import 时拷值**。
-2. **测试有源码切片 / 文本断言**：`test_advisor_board.py` 用 `src.index("def board_from_state")` 切片，所以 `board_from_state` 必须**物理留在 `advisor.py`**，且它后面还得有个 `\ndef `；`test_state_reset.py` 数 `state.py` 里 `elif kind == "block_start"` 的次数。
+2. **门面要 re-export，不能在门面里再定义一份**：`tests/test_audit_fixes_engine.py` 的 `UiFacadeSingleSourceTest` 用 `is` 断言 `ui._load_state is ui_state._load_state`（`ui.hud_row` 同理），门面里重复实现同名函数就红。原先两条源码切片 / 计数断言（`test_advisor_board.py` 的 `src.index("def board_from_state")`、`test_state_reset.py` 数 `elif kind == "block_start"`）已在第 5b 批换成行为断言，`board_from_state` 的位置不再由测试钉住，但源码里仍物理留在 `advisor.py`。
 3. **依赖方向单向**：`model → {state, policy} → advisor`；policy 内部 `consts/threat → actions → lethal/race → choice → plan`。**别反向 import 门面**。
 
 ---
@@ -53,7 +59,7 @@
 ```powershell
 python -m hsai ui                  # 悬浮窗（demo 用 ui --demo；环境检查用 ui --check）
 python -m hsai replay <日志>        # 离线解析，输出快照 JSON
-python -m unittest discover -s tests  # 全量测试（当前约 768 例）
+python tests\run_tests.py  # 全量测试（--fast 跳过界面层；分组见 --list）
 ```
 
 - **全量测试很慢，跑之前先问用户**；默认只跑改动相关的测试模块，相关测试全绿是硬条件。

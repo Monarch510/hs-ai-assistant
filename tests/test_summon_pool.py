@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import random
+import re
 import unittest
 
 from hsai import cards
 from hsai.cards import Card, CardDB
-from hsai.model import Board, SideState
+from hsai.model import Board, SideState, Unit
 from hsai.model_effects import parse_effect
 from hsai.model_units import summon_random_minion
 from hsai.policy_actions import Action, apply_action
@@ -79,7 +80,7 @@ class SummonByCostRuleTest(unittest.TestCase):
 
     def test_parse_effects(self) -> None:
         cases = (
-            ("MEND_502", 1, 4, []),
+            ("MEND_502", 1, 6, [6]),  # 卡面括号里就是 6，单费句同时写进 summon_costs
             ("CATA_499", 2, 1, []),
             ("TIME_711", 2, 1, []),
         )
@@ -90,6 +91,15 @@ class SummonByCostRuleTest(unittest.TestCase):
                                  (n, cost, costs))
         eff = parse_effect(self.db.get("CATA_569"))
         self.assertEqual(eff.summon_costs, [3, 2, 1])
+
+    def test_summon_cost_follows_card_text(self) -> None:
+        """断言不变量而不是快照：卡面一改这里应该跟着变。"""
+        for cid in ("MEND_502", "CATA_499", "TIME_711"):
+            card = self.db.get(cid)
+            with self.subTest(card=cid):
+                face = re.search(r"法力值消耗为（(\d+)）的随从", card.text)
+                self.assertIsNotNone(face, "卡面应写清召唤随从的费用")
+                self.assertEqual(parse_effect(card).summon_cost, int(face.group(1)))
 
     def test_cata499_summons_two_cost1_minions(self) -> None:
         card = self.db.get("CATA_499")
@@ -129,6 +139,52 @@ class SummonPoolEndToEndTest(unittest.TestCase):
         for unit in summoned:
             self.assertNotEqual(unit.card_id, "")
             self.assertIsNotNone(db.get(unit.card_id))
+
+
+class BoardCapTest(unittest.TestCase):
+    """随从位上限 7：召唤、放置、巨型附属物三条路都不能越界。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.db = cards.load()
+
+    def _board_with(self, n: int, **kw) -> Board:
+        me = SideState(mana=10, max_mana=10, **kw)
+        for i in range(n):
+            me.board.append(Unit("", f"占位{i}", 1, 1))
+        return Board([me, SideState(hero_hp=30)], 9, 0, cards=self.db)
+
+    def _alive(self, board: Board) -> list[Unit]:
+        return [u for u in board.sides[0].board if u.alive]
+
+    def test_weapon_summon_stops_at_board_cap(self) -> None:
+        """BE_349「攻击后召唤两个」：满场时多出来的召唤物直接丢掉。"""
+        card = self.db.get("BE_349")
+        me_board = self._board_with(7, hand=[])
+        me_board.sides[0].weapon = Unit("BE_349", card.name, 2, 3)
+        me_board.sides[0].hero_attacks_left = 1
+        after = apply_action(me_board, 0, Action("hero_attack", target="enemy_hero"), self.db)
+        self.assertLessEqual(len(self._alive(after)), 7)
+
+    def test_gigantic_appendages_stop_at_board_cap(self) -> None:
+        """CATA_139「巨型+4」：场上已有 6 个时，只有 1 个附属物落得下。"""
+        card = self.db.get("CATA_139")
+        board = self._board_with(6, hand=[card])
+        after = apply_action(board, 0, Action("play", card_idx=0), self.db)
+        self.assertLessEqual(len(self._alive(after)), 7)
+
+    def test_minion_on_full_board_pays_nothing(self) -> None:
+        """满场时手牌随从落不了地，就不能扣费、不能让牌凭空消失。"""
+        minion = Card(id="T_MINION", name="测试随从", cost=3, type="MINION", atk=2, health=2)
+        db = CardDB([minion])
+        me = SideState(mana=10, max_mana=10, hand=[minion])
+        for i in range(7):
+            me.board.append(Unit("", f"占位{i}", 1, 1))
+        board = Board([me, SideState()], 9, 0, cards=db)
+        after = apply_action(board, 0, Action("play", card_idx=0), db)
+        self.assertEqual(len(self._alive(after)), 7)
+        self.assertEqual(after.sides[0].mana, 10, "满场不出牌就不该扣费")
+        self.assertEqual(len(after.sides[0].hand), 1, "牌也不该消失")
 
 
 if __name__ == "__main__":

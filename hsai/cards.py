@@ -389,7 +389,18 @@ def load(locale: str = "zhCN", *, auto_update: bool = True) -> CardDB:
     except (OSError, ValueError):
         return CardDB([])
     rows = (payload.get("rows") or []) if isinstance(payload, dict) else []
-    return CardDB(_from_row(r) for r in rows)
+    cards: list[Card] = []
+    skipped = 0
+    for r in rows:
+        # 坏行只有两种死法，都是 TypeError：行不是序列（zip 炸），或行长对不上
+        # Card(**d)（缺字段/多字段）、mechanics 之类不可迭代（tuple 炸）。
+        try:
+            cards.append(_from_row(r))
+        except TypeError:
+            skipped += 1
+    if skipped:
+        print(f"[warn] 卡牌库有 {skipped} 行坏数据，已跳过（{path}）")
+    return CardDB(cards)
 
 
 if __name__ == "__main__":  # python -m hsai.cards

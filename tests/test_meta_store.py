@@ -165,5 +165,58 @@ class StoreFormatTest(unittest.TestCase):
         self.assertFalse(hasattr(meta, "build_from_observations"),
                          "观测聚类链路已删，原型只来自盒子同步或导入")
 
+    def _legacy(self, *ids: str) -> Path:
+        """老的单文件格式，放在与目录同名的位置（`meta` 目录 ↔ `meta.json`）。"""
+        legacy = Path(self._tmp.name) / "meta.json"
+        legacy.write_text(json.dumps({
+            "version": 1,
+            "archetypes": [
+                {"id": i, "name": "老" + i, "class": "WARRIOR", "prior": 1.0,
+                 "cards": {self.picked[0].id: 2}, "source": "import"}
+                for i in ids
+            ],
+        }, ensure_ascii=False), encoding="utf-8")
+        return legacy
+
+    def _saved(self, archetype_id: str, name: str) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        meta.MetaDB([meta.Archetype(id=archetype_id, name=name,
+                                    card_class="WARRIOR", prior=1.0,
+                                    cards={self.picked[0].id: 2},
+                                    source="import")], self.db).save(self.dir)
+
+    def test_empty_dir_with_legacy_file_migrates(self) -> None:
+        """目录空着（只在磁盘上建了目录）时，老文件还是要迁移，不能因为目录在就跳过。"""
+        self.dir.mkdir()
+        legacy = self._legacy("a1", "a2")
+        db = meta.MetaDB.load(self.db, self.dir)
+        self.assertEqual(sorted(a.id for a in db), ["a1", "a2"])
+        self.assertFalse(legacy.exists())
+        self.assertTrue(legacy.with_suffix(".json.migrated").exists())
+        self.assertTrue((self.dir / "a1.json").exists())
+
+    def test_dir_with_archetypes_merges_legacy_readonly(self) -> None:
+        """目录已有原型：只读合并 —— 两边都看得见，磁盘上一个文件都不能少。"""
+        self._saved("disk", "磁盘上的")
+        legacy = self._legacy("a1")
+        db = meta.MetaDB.load(self.db, self.dir)
+        self.assertEqual(sorted(a.id for a in db), ["a1", "disk"])
+        self.assertTrue((self.dir / "disk.json").exists())
+        self.assertTrue(legacy.exists(), "只读合并不能把老文件改名")
+        self.assertFalse(legacy.with_suffix(".json.migrated").exists())
+        self.assertFalse((self.dir / "a1.json").exists(), "只读合并不能往目录里写")
+
+    def test_same_id_prefers_dir_copy(self) -> None:
+        """两边同 id：以目录那份为准（它才是 save() 和界面在维护的）。"""
+        self._saved("a1", "磁盘上的")
+        self._legacy("a1")
+        db = meta.MetaDB.load(self.db, self.dir)
+        self.assertEqual([a.name for a in db], ["磁盘上的"])
+
+    def test_neither_dir_nor_legacy_is_empty(self) -> None:
+        db = meta.MetaDB.load(self.db, self.dir)
+        self.assertEqual(len(db), 0)
+        self.assertFalse(self.dir.exists())
+
 if __name__ == "__main__":
     unittest.main()

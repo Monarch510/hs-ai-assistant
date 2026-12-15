@@ -83,6 +83,21 @@ class PendingRecordTest(unittest.TestCase):
         rows2 = effects_pending.load_pending(self.path)
         self.assertEqual([r["name"] for r in rows2], ["未知牌"])
 
+    def test_prune_write_uses_tmp_then_replace(self) -> None:
+        """写回走临时文件 + os.replace：半截写入会丢掉整份待补清单。"""
+        self.path.write_text(
+            json.dumps({"name": "神秘法术", "id": "T_ONE", "cost": 3,
+                        "type": "SPELL", "text": "造成$3点伤害。"}, ensure_ascii=False) + "\n"
+            + json.dumps({"name": "未知牌", "id": "T_X", "cost": 1,
+                          "type": "SPELL", "text": "随机迫使一个友方随从攻击该随从"},
+                         ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        effects_pending.load_pending(self.path, prune=True, cards_db=self.db)
+        self.assertEqual([p.name for p in self.path.parent.iterdir() if p.name.endswith(".tmp")],
+                         [], "临时文件必须被 os.replace 挪走")
+        self.assertEqual([r["name"] for r in effects_pending.load_pending(self.path)], ["未知牌"])
+
     def test_prune_keeps_rows_for_cards_not_in_db(self) -> None:
         """卡牌库查不到、又没存 text 的行不该被悄悄删掉。"""
         self.path.write_text(

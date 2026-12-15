@@ -15,7 +15,7 @@
 python -m hsai ui              # 两窗悬浮窗（双击 启动AI助手.bat 等价）
 python -m hsai ui --demo       # 示例对局，不接游戏
 python -m hsai ui --check      # 只做环境检查
-python -m unittest discover -s tests   # 全量测试（改完必须全绿）
+python tests\run_tests.py                 # 全量测试（改完必须全绿）
 ```
 
 首次运行会自动下载卡牌库（约 4 MB），之后离线可用。
@@ -87,13 +87,18 @@ python -m hsai tunings [--apply]              # AI 攒下的参数建议（默�
 ## 测试
 
 ```powershell
-python -m unittest discover -s tests          # 全量（当前 768 例）
-python -m unittest discover tests -p "test_[!s]*.py"   # 跳过较慢的自对弈用例
+python tests\run_tests.py --list          # 看分组，不跑
+python tests\run_tests.py                 # 全量（提交前跑这个）
+python tests\run_tests.py --fast          # 跳过界面层，约 2.5 分钟
+python tests\run_tests.py --group engine  # 只跑引擎层（组名见 --list）
+python -m unittest discover -s tests      # 等价的原生跑法，正常终端可以用
 ```
 
 `tests/fixtures/` 里三份日志：`sample_game.log`（构造）、`real_client_excerpt.log`（真实片段）、
 `secret_zone_excerpt.log`。无 tkinter 时 `tests/_ui_support.py` 装控件替身，验的是渲染路径不抛异常，
 不是像素。CI（GitHub Actions）在 Python 3.10 + 3.12 上跑全量测试，lint（ruff）只报不拦。
+在 DSH 沙箱里必须走 `tests\run_tests.py`，并且把 `TMP` 指到工作区内的 `data\.tmp-test`，
+否则 `unittest` 直跑会有几百个假 `PermissionError`。
 
 ---
 

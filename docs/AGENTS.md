@@ -24,12 +24,16 @@
 ```powershell
 python -m hsai ui              # 悬浮窗（双击 启动AI助手.bat 等价）
 python -m hsai ui --demo       # 示例对局，不接游戏
-python -m unittest discover -s tests
+python tests\run_tests.py
 python -m hsai replay <日志>    # 离线解析，输出快照 JSON
 ```
 
-默认只跑**改动相关**的测试模块；`python -m unittest discover -s tests` 全量很慢，
+默认只跑**改动相关**的测试模块；`python tests\run_tests.py` 全量很慢，
 **跑全量前先问用户**。相关测试全绿仍是改完的验收条件（根 AGENTS.md 死规则 3，以本条为准）。
+
+沙箱三件套：解释器用 DSH 自带那个（PATH 里的 `python` 是 3.8，跑不了 `dataclass(slots=True)`）、
+`PYTHONIOENCODING=utf-8`、`TMP` 指到工作区内的 `data\.tmp-test`。
+改哪层跑哪组：`python tests\run_tests.py --group engine|state|data|learn|cli|ui`。
 
 ## 代码地图
 
@@ -38,7 +42,7 @@ python -m hsai replay <日志>    # 离线解析，输出快照 JSON
 新增/删除/移动/改名源文件或改变职责、依赖方向时：跑一次 `codemap_generate` 刷新插件地图，
 并同步核对 CODE_MAP.md 里的门面表与不变量。
 
-`model` / `policy` / `state` / `advisor` / `ui` 是门面：改哪一块去对应子模块，别在门面加实现。
+`model` / `policy` / `state` / `advisor` / `ui` / `meta` / `learn` / `infer` / `cli` 是门面：改哪一块去对应子模块，别在门面加实现。
 
 ## 局末复盘（已移到 DSH 侧）
 
@@ -65,7 +69,7 @@ python -m hsai replay <日志>    # 离线解析，输出快照 JSON
 5. 中文注释与界面文案，与现有风格一致（短句、说「为什么」不说「做了什么」）。
 6. 不可控的东西降级处理：读不到就显示「未知」，不要猜一个数字。
 
-本仓库额外的硬约束（尚未并入上面 6 条）见 [CONVENTIONS.md](CONVENTIONS.md)。
+本仓库额外的硬约束（尚未并入上面 6 条）见 [CONVENTIONS.md](CONVENTIONS.md)（当前为空）。
 
 ## 坑（都是真踩过的）
 

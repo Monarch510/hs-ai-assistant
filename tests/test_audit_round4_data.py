@@ -224,7 +224,9 @@ class MulliganObjectiveTest(unittest.TestCase):
             mwa, mwb = kw.get("mulligan_weights_a"), kw.get("mulligan_weights_b")
             cand_on_a = mwa is not None and mwa != base
             cand = mwa if cand_on_a else mwb
-            good = bool(cand and cand.get("cost_1", 0) > 0)
+            # 用 cost_4 当「这侧是不是好候选」的暗号：它在 DEFAULT_MULLIGAN_KEYS 里，
+            # 所以 optimize_mulligan 的爬山真的能改到它（cost_1 已经不在默认列表里了）。
+            good = bool(cand and cand.get("cost_4", 0) > 0)
             if good:
                 winner = 0 if cand_on_a else 1
             else:
@@ -238,14 +240,14 @@ class MulliganObjectiveTest(unittest.TestCase):
              mock.patch.object(learn_optimize.sim, "run_game", side_effect=self._fake_run_game()):
             bad, _ = learn_optimize.mirror_winrate(
                 self.cards, self.meta, {}, {}, games=1,
-                mulligan_weights=self.base, candidate_mulligan={"cost_1": 0.0}, seed=7)
+                mulligan_weights=self.base, candidate_mulligan={"cost_4": 0.0}, seed=7)
             good, _ = learn_optimize.mirror_winrate(
                 self.cards, self.meta, {}, {}, games=1,
-                mulligan_weights=self.base, candidate_mulligan={"cost_1": 5.0}, seed=7)
+                mulligan_weights=self.base, candidate_mulligan={"cost_4": 5.0}, seed=7)
         self.assertNotEqual(bad, good)
 
     def test_optimize_mulligan_accepts_a_candidate(self) -> None:
-        best0 = {"cost_1": 0.0}  # 与 DEFAULT_WEIGHTS 不同 → 候选方能被识别
+        best0 = {"cost_4": 0.0}  # 与 DEFAULT_WEIGHTS 不同 → 候选方能被识别
         with mock.patch.object(learn_optimize, "load_mulligan_weights", return_value=best0), \
              mock.patch.object(learn_optimize, "load_weights", return_value={}), \
              mock.patch.object(learn_optimize.sim, "make_deck", return_value=[]), \

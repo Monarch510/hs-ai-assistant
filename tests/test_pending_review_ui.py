@@ -124,6 +124,33 @@ class PendingLineTest(unittest.TestCase):
         self.ov._render_last_review()
         self.assertFalse(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
 
+    def test_notice_survives_while_content_unchanged(self) -> None:
+        """复制后提示出现；内容没变时再渲染一次，提示还在。"""
+        rows = self._unparseable_card()
+        self.ov._render_last_review()
+        with mock.patch.object(self.ov.root, "clipboard_clear"), \
+             mock.patch.object(self.ov.root, "clipboard_append"):
+            self.ov._copy_dsh_prompt(rows)
+        self.assertTrue(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+        self.ov._render_last_review()
+        self.assertTrue(any("Ctrl+V" in t for t in _texts(self.ov.body)),
+                        "内容没变不该把提示清掉")
+
+    def test_notice_clears_when_pending_content_changes(self) -> None:
+        """待补清单换了一批，刚才那条「已复制…」描述的不是这份内容，必须消失。"""
+        rows = self._unparseable_card()
+        self.ov._render_last_review()
+        with mock.patch.object(self.ov.root, "clipboard_clear"), \
+             mock.patch.object(self.ov.root, "clipboard_append"):
+            self.ov._copy_dsh_prompt(rows)
+        self.assertTrue(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+        self.pending.write_text(
+            json.dumps({"name": "另一张怪牌", "id": "T_Y", "cost": None,
+                        "type": "SPELL", "text": ""}, ensure_ascii=False) + "\n",
+            encoding="utf-8")
+        self.ov._render_last_review()
+        self.assertFalse(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+
     def test_review_material_alone_still_shows_button(self) -> None:
         """没有待补牌，但有一局复盘 → 仍能去 DSH 让它写复盘。"""
         self.pending.write_text("", encoding="utf-8")

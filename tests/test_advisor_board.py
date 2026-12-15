@@ -1,4 +1,4 @@
-"""`board_from_state` 的口径：武器只建一次、牌库 0 张不是未知。
+"""`board_from_state` 的口径：武器只建一次、攻击次数不落武器池。
 
 对应 00-现状 §5.14 / §6：同一函数里换个行号重写同一个字段，
 前一段白写；`x or 默认值` 会把疲劳期的 0 张当成「没数据」。
@@ -7,13 +7,10 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 from hsai import cards
 from hsai.advisor import board_from_state
 from hsai.state import ZONE_PLAY, Entity, GameState
-
-ADVISOR_SRC = Path(__file__).resolve().parent.parent / "hsai" / "advisor.py"
 
 
 def _state_with_weapon(durability: int = 3) -> GameState:
@@ -38,13 +35,18 @@ class WeaponTest(unittest.TestCase):
         self.assertEqual(b.sides[0].weapon.max_hp, 3)
 
     def test_weapon_is_built_once(self) -> None:
-        """静态防回归：同一个字段在同一个函数里只该赋值一次。"""
-        src = ADVISOR_SRC.read_text(encoding="utf-8")
-        body = src[src.index("def board_from_state"):]
-        body = body[:body.index("\ndef ", 1)]
-        self.assertEqual(body.count("me.weapon = Unit("), 1)
-        self.assertEqual(body.count("weapon_attacks_left = "), 0,
-                         "不允许再把攻击次数写进武器池")
+        """武器只建一次、攻击次数只落英雄计数器。
+
+        原来靠数源码里 `me.weapon = Unit(` 和 `weapon_attacks_left = ` 的出现次数 ——
+        换个行号重写一遍就守不住。改成看构造结果：再建一遍会把耐久盖成 1、
+        两个攻击计数器都置位会让 apply_action 多打一次。
+        """
+        side = board_from_state(_state_with_weapon(3)).sides[0]
+        self.assertEqual((side.weapon.hp, side.weapon.max_hp), (3, 3))
+        self.assertEqual(side.weapon_attacks_left, 0,
+                         "攻击次数不允许写进武器池")
+        self.assertEqual(side.hero_attacks_left, 1,
+                         "次数要落在英雄计数器上")
 
 
 

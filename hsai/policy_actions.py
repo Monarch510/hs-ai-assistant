@@ -80,9 +80,13 @@ def choose_one_branches(card, cards=None) -> list[tuple[str, "Effect"]]:
     out: list[tuple[str, Effect]] = []
     for part in parts[:3]:
         label = part[:14]
+        # 只有「这段分支文字解析不了」才退回整卡面：非 dataclass 的卡面（_TextCard 这类
+        # 只带属性的假卡）→ replace 抛 TypeError；parse_effect 里取不到字段 → AttributeError；
+        # 文本里的数字取不出来 → ValueError。别的异常要炸出来 —— 再宽就会把真 bug 也变成
+        # 一条静默的错误效果。
         try:
             eff = parse_effect(dataclasses.replace(card, text=part))
-        except Exception:
+        except (ValueError, AttributeError, TypeError):
             eff = parse_effect(card)
         out.append((label, eff))
     return out
@@ -151,7 +155,7 @@ def _controls_legendary(board: Board, side: int, cards: CardDB) -> bool:
     return False
 
 
-def _effective_cost(card: Card, board: Board, side: int, cards: CardDB) -> int:
+def effective_cost(card: Card, board: Board, side: int, cards: CardDB) -> int:
     # 条件减费按卡面实时判定：场上随从、武器、任务牌都算「传说牌」
     eff = parse_effect(card)
     if eff.cost_if_legendary and _controls_legendary(board, side, cards):
@@ -232,7 +236,7 @@ def legal_actions(board: Board, side: int, cards: CardDB) -> list[Action]:
     for i, card in enumerate(me.hand):
         if card is None:
             continue
-        cost = _effective_cost(card, board, side, cards)
+        cost = effective_cost(card, board, side, cards)
         pays_hp = cost if getattr(card, "costs_health", False) else 0
         if pays_hp:
             if me.hero_hp <= pays_hp:      # 付完不能把自己付死
@@ -495,6 +499,8 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
             weff = parse_effect(wcard) if wcard is not None else None
             if weff is not None and (weff.summon_atk or weff.summon_hp):
                 for _ in range(max(1, weff.summon_count)):
+                    if len([u for u in me.board if u.alive]) >= 7:
+                        break
                     me.board.append(Unit(card_id="", name="召唤物",
                                          atk=max(0, weff.summon_atk),
                                          hp=max(1, weff.summon_hp),
@@ -545,7 +551,10 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         return nb
     # legal_actions 不会列出买不起的牌，但 plan_turn / 模拟 / AI 路线可能直接构造动作；
     # 这里兜底校验，避免扣出负法力还照样结算
-    if not getattr(me.hand[action.card_idx], "costs_health", False) and _effective_cost(me.hand[action.card_idx], nb, side, cards) > me.mana:
+    if not getattr(me.hand[action.card_idx], "costs_health", False) and effective_cost(me.hand[action.card_idx], nb, side, cards) > me.mana:
+        return nb
+    # 同理兜底满场：随从落不了地就直接丢弃，别出现「花了费但没落地」
+    if me.hand[action.card_idx].is_minion and len([u for u in me.board if u.alive]) >= 7:
         return nb
     card = me.hand.pop(action.card_idx)
     if (action.target or "").startswith("choose:"):
@@ -565,10 +574,10 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
         tripled = len(used | {skill}) >= 4
         nb.note(apply_cthun_skill(nb, side, skill, tripled=tripled))
     if getattr(card, "costs_health", False):
-        me.hero_hp = max(0, me.hero_hp - (action.pays_health or _effective_cost(card, nb, side, cards)))
+        me.hero_hp = max(0, me.hero_hp - (action.pays_health or effective_cost(card, nb, side, cards)))
         nb.note(f"{card.name}：用生命值支付 {action.pays_health} 点")
     else:
-        me.mana -= _effective_cost(card, nb, side, cards)
+        me.mana -= effective_cost(card, nb, side, cards)
     if card.is_minion:
         u = Unit(
             card_id=card.id,
@@ -612,6 +621,8 @@ def apply_action(board: Board, side: int, action: Action, cards: CardDB) -> Boar
             me.board.append(u)
         # 巨型+N：打出时同时召唤 N 个附属物（每个占一个随从位）
         for add in _gigantic_appendages(card, cards):
+            if len([u for u in me.board if u.alive]) >= 7:
+                break
             me.board.append(Unit(
                 card_id=add.id, name=add.name,
                 atk=max(0, add.atk), hp=max(1, add.health),

@@ -124,7 +124,7 @@
   （`prior_base` 钉住顺序、混合权重、幂等性）。
 - **单链聚类会串味，已改平均连接**。A~B、B~C 但 A≁C 时，单链会把三套牌并成一簇，
   签名只剩中间那套的牌；现在按「与簇内样本的平均相似度」判，B 当不成桥了。
-  **改完必须 `meta rebuild --dry-run` 看原型张数**：连接方式一改「哪些牌进模板」就变了，
+  **改完必须 `meta sync-box --dry-run` 看原型张数**：连接方式一改「哪些牌进模板」就变了，
   不看一眼就落盘等于悄悄换掉用户的卡组库。
 - **写进 JSONL 的功能必须有人读**。`advice_feedback.jsonl` 曾经只写不读，重启就「消失」
   （该功能后来整个删掉，例子留作教训）；
@@ -147,3 +147,15 @@
   实例：2026-12-07 19:41 局，我方 克苏恩的凝视（id=172）`CARD_TARGET value=35`，
   35 是对手的 末世特使（CATA_722），5 伤把随从打死（ZONE→GRAVEYARD），同时吸血让我方
   英雄从 30 回到 35；对手英雄全程停在 28 血。
+- **沙箱里直跑 `python -m unittest discover -s tests` 会有几百个假失败**。`tempfile.mkdtemp`
+  用 0o700 建目录，沙箱 token 连列目录都被拒，于是所有 `TemporaryDirectory` 用例在
+  `tearDown` 里 `PermissionError`。避法：走 `tests/run_tests.py`（第 40–50 行把 `os.mkdir`
+  统一改成 0o777），并把 `TMP`/`TEMP` 指进工作区内的 `data\.tmp-test`（`data/*` 已被
+  `.gitignore` 挡住）。**别把 `TMP` 指到工作区根目录**：那些目录在 workspace-write 下删不掉
+  （目录 ACL 里 `Everyone` 有 `DeleteSubdirectoriesAndFiles` 的 deny），而提交流程第一步是
+  `git add -A`，会直接把它们提交进去。
+- **`unittest` 的 `-p "test_[!s]*.py"` 是「第二个字符不是 s」，会静默漏跑 5 个文件**
+  （`test_secret_zone` / `test_sim` / `test_state_reset` / `test_style_unified` /
+  `test_summon_pool`，41 例）；而且本意要排除的 `test_sim` 也在里面。跳过慢用例要用
+  `python tests/run_tests.py --fast`（它按 AST 归组，跳过的只有界面层）。
+

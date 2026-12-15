@@ -16,6 +16,26 @@ from .meta import MetaDB
 from .model import DEFAULT_WEIGHTS
 from .learn_weights import Report, load_mulligan_weights, load_weights
 
+# 默认扫这些键。口径：测量路径（engine._mulligan_phase：逐张 + prediction=None +
+# opp_tags=()）里必须能被读到，且沿 step=3.0 扰动要能翻动一张牌的留/换——翻不动
+# 那一步就必然不被接受，爬山纯空转，甚至把随机波动记成「改进」。
+# 被移出的键（本口径下不生效，别再放回来）：
+#   vs_aggro_* / vs_control_* / keep_*_vs_aggro / keep_value_vs_control —— 只在
+#     opp_tags 非空时被读；测量恒定传 ()，读不到。
+#   duplicate_penalty —— 引擎逐张调用（hand=[card]），seen 计数到不了 1，n=0 不乘罚分。
+#   cost_0/cost_1/cost_2/cost_3/cost_5/cost_6/cost_7 —— 读得到但整档都在留牌线
+#     （KEEP_THRESHOLD=60）同侧：0-5 费基础分 74/80/76/64/40、6/7 费 32/24，离标尺
+#     至少 4 分，±3 那一步翻不动任何牌。
+# 留下的三个键各自的翻动证据（0-7 费随从/武器 × 先后手，见 test_learn_mulligan_keys）：
+#   cost_4 —— 4 费武器：先手 toss(58)→keep(61)，后手 keep(62)→toss(59)。
+#   keep_weapon —— 同上那张牌，武器加成 ±3 就跨线。
+#   second_player_bonus —— 后手 4 费武器：keep(62)→toss(59)。
+DEFAULT_MULLIGAN_KEYS: tuple[str, ...] = (
+    "cost_4",
+    "keep_weapon",
+    "second_player_bonus",
+)
+
 
 def mirror_winrate(
     cards: CardDB,
@@ -153,8 +173,7 @@ def optimize_mulligan(
     best_wr, n = measure(best)
     report = Report(games=n, best=best_wr)
     say(f"留牌权重初始胜率：{best_wr:.1%}（{n} 局）")
-    keys = list(keys or ["vs_aggro_expensive", "vs_aggro_cheap", "keep_aoe_vs_aggro",
-                         "duplicate_penalty", "cost_1", "cost_4"])
+    keys = list(keys or DEFAULT_MULLIGAN_KEYS)
     for r in range(rounds):
         improved = False
         threshold = max(0.03, 1.2 * math.sqrt(0.25 / max(report.games, 1)))

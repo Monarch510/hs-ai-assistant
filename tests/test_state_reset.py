@@ -9,7 +9,6 @@ import types
 from hsai.state import GameState
 from hsai.state_types import Entity, T_HERO_ENTITY, T_PLAYER_ID, ZONE_PLAY
 
-import pathlib
 import unittest
 
 from hsai import cards, powerlog, state
@@ -163,10 +162,23 @@ class StateResetTest(unittest.TestCase):
         self.assertTrue(self.st.snapshot()["is_our_turn"])
         self.assertIn("我方回合", self.st.summary())
 
-    def test_block_start_branch_is_unique(self) -> None:
-        """同一个 `elif kind == "..."` 只能有一个：重复的那个静默不可达。"""
-        src = pathlib.Path(state.__file__).read_text(encoding="utf-8")
-        self.assertEqual(src.count('elif kind == "block_start"'), 1)
+    def test_block_start_branch_is_reachable(self) -> None:
+        """block_start 必须真的走进 _on_block_start：它以前藏在第二个
+        `elif kind == "block_start"` 里，永远不可达，名字绑不上还不报错。
+
+        原来靠数 state.py 源码里这个 elif 的字面次数；改成看同一帧的三条效果。
+        """
+        self.st._last_cp_name = "甲#1234"
+        self.st.apply(
+            powerlog.Event(
+                "block_start",
+                {"type": "PLAY", "entity": None, "ref": {"controller": 1}},
+                "",
+            )
+        )
+        self.assertEqual(self.st._name_player.get("甲#1234"), 1)   # _bind_by_action
+        self.assertTrue(self.st.mulligan_done)                     # 出牌即选牌结束
+        self.assertEqual(self.st.phase, "playing")
 
 # 并入自 tests/test_hero_owner.py：对手职业被误判成我方职业的回归
 def _fake_db():

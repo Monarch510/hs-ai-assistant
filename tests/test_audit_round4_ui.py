@@ -148,6 +148,10 @@ class ConsoleEncodingTest(unittest.TestCase):
         fake_sys = types.SimpleNamespace(stdout=plain, stderr=plain)
         with mock.patch.object(cli_boot, "sys", fake_sys):
             cli_boot._ensure_console()   # AttributeError 必须被兜住
+        # 兜住的方式必须是「什么都不做」：流对象没被换掉，编码也没被动
+        self.assertIs(fake_sys.stdout, plain)
+        self.assertIs(fake_sys.stderr, plain)
+        self.assertEqual(plain.encoding, "gbk")
 
 
 # ④ U2：deck mine --file 坏输入一律不覆盖我方卡组；合法输入才原子写盘

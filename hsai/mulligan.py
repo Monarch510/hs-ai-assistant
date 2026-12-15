@@ -18,7 +18,7 @@ from typing import Any, Iterable
 from .cards import CLASS_CN, Card, CardDB
 from .card_score import context_score
 from .infer import Prediction
-from .tag_rules import RULES, TAG_ORDER
+from .tag_rules import AGGRO_TAGS, CLASS_STYLE, CONTROL_TAGS, RULES, TAG_ORDER
 from .tag_weights import Situation, explain, tag_weights
 
 # 可学习权重：名字 -> 默认值
@@ -42,26 +42,6 @@ DEFAULT_WEIGHTS: dict[str, float] = {
     "second_player_bonus": 4.0,
     "conditional_legendary_removal": -30.0,
 }
-
-AGGRO_TAGS = {"快攻", "打脸", "铺场", "节奏"}
-
-# 认不出对面形态时的「按职业兜底」：天梯里每个职业最常见的节奏取向。
-# 这不是精确统计，只是为了在「未知卡组」时也能给出有职业针对性的留牌，
-# 而不是所有对局都套同一套通用规则。
-CLASS_STYLE: dict[str, tuple[list[str], str]] = {
-    "WARRIOR": (["节奏"], "中速"),
-    "HUNTER": (["快攻"], "快攻"),
-    "ROGUE": (["节奏"], "节奏"),
-    "DEMONHUNTER": (["快攻"], "快攻"),
-    "PALADIN": (["中速"], "中速"),
-    "SHAMAN": (["中速"], "中速"),
-    "DRUID": (["跳费"], "跳费"),
-    "MAGE": (["节奏"], "节奏"),
-    "WARLOCK": (["铺场"], "铺场"),
-    "PRIEST": (["控制"], "控制"),
-    "DEATHKNIGHT": (["中速"], "中速"),
-}
-CONTROL_TAGS = {"控制", "清场", "后期", "护甲", "治疗"}
 
 KEEP_THRESHOLD = 60.0
 

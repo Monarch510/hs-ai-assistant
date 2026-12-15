@@ -20,8 +20,8 @@ from pathlib import Path
 from unittest import mock
 
 from hsai import (
-    advisor, ai, cards, decks as decks_mod, logutil, logwatch, memory, meta,
-    model, policy, powerlog as pl, review, ui, ui_state, ui_theme,
+    advisor, ai, cards, cli, decks as decks_mod, logutil, logwatch, memory, meta,
+    model, policy, powerlog as pl, review, tags_ai, ui, ui_state, ui_theme,
 )
 from hsai.advisor import Advisor, board_from_state
 from hsai.cards import Card, CardDB
@@ -616,14 +616,6 @@ class Defect8BadMetaFields(unittest.TestCase):
             self.assertTrue((d / name).exists(), f"{name} 不该被当成已删除原型清掉")
 
 
-
-ROOT = Path(__file__).resolve().parent.parent
-
-
-def _source(rel: str) -> str:
-    return (ROOT / rel).read_text(encoding="utf-8")
-
-
 class HasOptionsTest(unittest.TestCase):
     """_has_options 是 @staticmethod，直接调，不需要 tkinter。"""
 
@@ -680,11 +672,38 @@ class UiFacadeSingleSourceTest(unittest.TestCase):
 
 
 class CliContractTest(unittest.TestCase):
+    def _help(self, argv):
+        """跑一次真 main() 拿 --help 输出。
+
+        绕开 _fix_streams/_ensure_console：StringIO 没有 .encoding，控制台编码
+        那条路是 ConsoleEncodingTest 的地盘。
+        """
+        buf = io.StringIO()
+        with mock.patch.object(cli, "_fix_streams"), \
+                mock.patch.object(cli, "_ensure_console"), \
+                redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as code:
+                cli.main(argv)
+        return code.exception.code, buf.getvalue()
+
     def test_serve_accepts_check(self):
-        self.assertIn('s2.add_argument("--check"', _source("hsai/cli.py"))
+        """serve 是 ui 的旧名字：--check 必须被接下并原样传给 cmd_ui。"""
+        seen = []
+        with mock.patch.object(cli, "_fix_streams"), \
+                mock.patch.object(cli, "_ensure_console"), \
+                mock.patch.object(cli, "cmd_ui",
+                                  side_effect=lambda args: seen.append(args) or 0):
+            rc = cli.main(["serve", "--check"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].cmd, "serve")
+        self.assertTrue(seen[0].check)
 
     def test_max_turns_help_is_honest(self):
-        self.assertIn("仅 --trace 生效", _source("hsai/cli.py"))
+        """--max-turns 只在 --trace 下生效，帮助文本必须说清楚。"""
+        code, out = self._help(["sim", "--help"])
+        self.assertEqual(code, 0)
+        self.assertIn("仅 --trace 生效", out)
 
 
 class CardLoadDegradeTest(unittest.TestCase):
@@ -733,9 +752,16 @@ class ReviewSummarizeTest(unittest.TestCase):
 
 class TagsAiWordingTest(unittest.TestCase):
     def test_no_hardcoded_ten_classes(self):
-        src = _source("hsai/tags_ai.py")
-        self.assertNotIn("固定 10 类", src)
-        self.assertIn("只能来自 {len(TAG_ORDER)} 类", src)
+        """类数跟 TAG_ORDER 走：prompt 和校验输出里的数字都必须是动态的。"""
+        self.assertNotIn("10 类", tags_ai.AI_SYSTEM)
+        self.assertIn(f"固定的 {len(tags_ai.TAG_ORDER)} 类标签定义", tags_ai.AI_SYSTEM)
+        report = {"path": "x.jsonl", "error": None, "rows": 1, "duplicate_keys": [],
+                  "unknown_ids": [], "unknown_tags": {"没这标签": 1}, "bad_rows": [],
+                  "duplicate_tags": {}, "empty_tags": []}
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            tags_ai.print_validate(report)
+        self.assertIn(f"只能来自 {len(tags_ai.TAG_ORDER)} 类", buf.getvalue())
 
 
 if __name__ == "__main__":

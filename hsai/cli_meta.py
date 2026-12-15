@@ -62,7 +62,7 @@ def cmd_meta(args: argparse.Namespace) -> int:
     return 2
 
 
-def _print_box_report(report: dict, *, keep: bool = False) -> None:
+def _print_box_report(report: dict, *, keep: bool = False, dry_run: bool = False) -> None:
     fetch = report.get("fetch") or {}
     print(f"读取 {fetch.get('bytes', 0) // 1024 // 1024} MB / "
           f"{fetch.get('entries', 0)} 套（{fetch.get('chunks', 0)} 块），"
@@ -79,8 +79,10 @@ def _print_box_report(report: dict, *, keep: bool = False) -> None:
     unknown = report.get("unknown") or {}
     print(f"未知卡 {report.get('unknown_total', 0)} 次"
           f"（{len(unknown)} 种，本地卡库没有，已跳过但不丢整套）")
-    print(f"写入 {report.get('kept', 0)} 个原型 -> {META_DIR}")
-    if report.get("backup"):
+    print(f"{'将写入' if dry_run else '写入'} {report.get('kept', 0)} 个原型 -> {META_DIR}")
+    if dry_run:
+        print("--dry-run：以上只是演练，未落盘")
+    elif report.get("backup"):
         print(f"旧库已备份到 {report['backup']}（原 data/meta 已清空，只留新文件）")
     elif keep:
         print("--keep：旧库未删除，新文件已追加")
@@ -89,15 +91,17 @@ def _print_box_report(report: dict, *, keep: bool = False) -> None:
 def _sync_box(db, args) -> int:
     days = max(getattr(args, "days", 7) or 7, 1)
     cutoff = datetime.now() - timedelta(days=days)
+    dry_run = bool(getattr(args, "dry_run", False))
     try:
         report, _ = meta_box.sync(
             cutoff, db, days=days, per_class=getattr(args, "per_class", 5),
             mode=getattr(args, "mode", "标准") or "标准",
             min_decks=getattr(args, "min_decks", 5), keep=getattr(args, "keep", False),
+            write=not dry_run,
         )
     except (OSError, ValueError, UnicodeError) as exc:
         print(f"同步失败，保留原库：{type(exc).__name__}: {exc}")
         return 2
     report["min_decks"] = getattr(args, "min_decks", 5)
-    _print_box_report(report, keep=getattr(args, "keep", False))
+    _print_box_report(report, keep=getattr(args, "keep", False), dry_run=dry_run)
     return 0

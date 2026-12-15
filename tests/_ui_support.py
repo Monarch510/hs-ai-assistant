@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 import tempfile
@@ -19,6 +20,7 @@ from pathlib import Path
 
 _STUB_MARK = "IS_FAKE_TK"
 _TMP: tempfile.TemporaryDirectory | None = None
+_TOLERATED: list[str] = []      # 兜底放行过的名字：替身漏登记了哪些，一眼可见
 
 def _tmp_dir() -> Path:
     global _TMP
@@ -313,6 +315,72 @@ class BooleanVar(_Var):
     def set(self, value: object) -> None:
         self._value = bool(value)
 
+def _module_names(tree: ast.Module) -> set[str]:
+    """模块顶层的名字（含 if / try 体里的，不钻函数、类内部）。"""
+    out: set[str] = set()
+
+    def walk(stmts: list) -> None:
+        for node in stmts:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                out.add(node.name)
+            elif isinstance(node, ast.Assign):
+                out.update(t.id for t in node.targets if isinstance(t, ast.Name))
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                out.add(node.target.id)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                out.update(a.asname or a.name.split(".")[0]
+                           for a in node.names if a.name != "*")
+            elif isinstance(node, (ast.If, ast.Try, ast.With)):
+                walk(node.body)
+                walk(getattr(node, "orelse", []))
+                walk(getattr(node, "finalbody", []))
+                for handler in getattr(node, "handlers", []):
+                    walk(handler.body)
+
+    walk(tree.body)
+    return out
+
+def _real_tk_names() -> frozenset[str]:
+    """真 tkinter 的公开名字表：解析 stdlib 源码得到。
+
+    缺 `_tkinter` 时 `import tkinter` 会失败，但 find_spec 只定位文件、不执行模块，
+    所以包里的 .py 照样读得到。解析不出来就返回空集 —— 那时一律不兜底，
+    宁可照旧抛 AttributeError，也不放行一个说不准的名字。
+    """
+    import importlib.util
+
+    try:
+        spec = importlib.util.find_spec("tkinter")
+    except (ImportError, ValueError):
+        return frozenset()
+    if spec is None or not spec.submodule_search_locations:
+        return frozenset()
+    names: set[str] = set()
+    for path in Path(spec.submodule_search_locations[0]).glob("*.py"):
+        try:
+            names |= _module_names(ast.parse(path.read_text(encoding="utf-8")))
+        except (OSError, SyntaxError, UnicodeDecodeError):
+            continue
+    return frozenset(names)
+
+_TK_NAMES: frozenset[str] | None = None
+
+def _fallback(name: str) -> type:
+    """替身缺登记时的兜底：真 tkinter 有的名字给个占位，代码写错的照旧报错。
+
+    判据是「真 tkinter 有没有这个名字」：真名 → 只是替身漏登记，给个可调用占位，
+    别让界面代码假崩；真 tkinter 也没有的名字（拼错、引用了不存在的控件）→ 照旧
+    AttributeError。不加这条区分，`tk.Labell(...)` 这种真 bug 会被静默吞掉，
+    而测试全绿 —— 兜底就成了遮羞布。放行过的名字记在 _TOLERATED（测试里可断言）。
+    """
+    global _TK_NAMES
+    if _TK_NAMES is None:
+        _TK_NAMES = _real_tk_names()
+    if name not in _TK_NAMES:
+        raise AttributeError(f"module 'tkinter' has no attribute {name!r}")
+    _TOLERATED.append(name)
+    return type(name, (_Base,), {})
+
 def install() -> bool:
     """没有真 tkinter 时装上替身。返回 True 表示这次用的是替身。"""
     mod = sys.modules.get("tkinter")
@@ -332,6 +400,7 @@ def install() -> bool:
         "StringVar": _Var, "TclError": TclError,
     }.items():
         setattr(fake, name, obj)
+    fake.__getattr__ = _fallback      # 没登记的名字走 _fallback，别让替身假崩
     setattr(fake, _STUB_MARK, True)
 
     box = types.ModuleType("tkinter.messagebox")

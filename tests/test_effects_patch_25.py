@@ -46,9 +46,9 @@ class VioletDecreeTest(unittest.TestCase):
         # 晶化魔网是「随机召唤…并触发」，不能被紫罗兰条令的规则串到
         eff = _effect("MEND_502")
         self.assertTrue(eff.known)
-        # 按费用走标准池：晶化魔网召唤 1 个 4 费随从，不再用 4/4 身材占位
+        # 按费用走标准池：晶化魔网召唤 1 个 6 费随从，不再用 4/4 身材占位
         self.assertEqual((eff.summon_n, eff.summon_cost, eff.summon_atk, eff.summon_hp),
-                         (1, 4, 0, 0))
+                         (1, 6, 0, 0))
 
 
 class PendingPruneTest(unittest.TestCase):

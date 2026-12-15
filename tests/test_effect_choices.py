@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
-from hsai import cards
+from hsai import cards, policy_actions
 from hsai.cards import Card
 from hsai.model import Board, SideState
-from hsai.model_effects import parse_effect
+from hsai.model_effects import _TextCard, parse_effect
 from hsai.model_units import Unit
+from hsai.policy_actions import choose_one_branches
 
 
 class ChoiceParseTest(unittest.TestCase):
@@ -66,6 +68,29 @@ class ChoiceApplyTest(unittest.TestCase):
         summoned = [u for u in me.board if u.alive]
         self.assertEqual(len(summoned), 1)
         self.assertEqual(self.db.get(summoned[0].card_id).cost, 2)
+
+
+class ChoiceBranchFallbackTest(unittest.TestCase):
+    """分支文字解析不了就退回整卡面 —— 但只吞「解析不了」，不吞真 bug。"""
+
+    TEXT = "抉择：造成2点伤害；或者恢复3点生命值。"
+
+    def test_non_dataclass_card_face_still_falls_back(self) -> None:
+        # _TextCard 不是 dataclass：replace 抛 TypeError。收窄后这条正常路径仍要退回整卡面。
+        card = _TextCard(Card(id="T_CHOICE", name="抉择牌", type="SPELL", cost=2, text=""),
+                         self.TEXT)
+        branches = choose_one_branches(card)
+        self.assertEqual([b[0] for b in branches], ["造成2点伤害；", "恢复3点生命值"])
+        self.assertEqual(branches[0][1], branches[1][1], "退回整卡面：两支拿到同一个效果")
+
+    def test_unexpected_error_is_not_swallowed(self) -> None:
+        """收窄的意义：不是「这段文字解析不了」的异常要冒出来，不能又变成一条静默的效果。"""
+        card = Card(id="T_CHOICE", name="抉择牌", type="SPELL", cost=2, text=self.TEXT)
+        # 第一次解析抛 KeyError，退回整卡面用的第二次返回 None：不收窄的话它会被当成结果
+        with mock.patch.object(policy_actions, "parse_effect",
+                               side_effect=[KeyError("崩了"), None]):
+            with self.assertRaises(KeyError):
+                choose_one_branches(card)
 
 
 if __name__ == "__main__":

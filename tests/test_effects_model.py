@@ -9,11 +9,13 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from hsai.cards import Card
-from hsai import model
+from hsai import logutil, model, model_eval
 from hsai.model import Board, Effect, SideState, Unit
 
 def _card(text: str, **kw) -> Card:
@@ -208,6 +210,63 @@ class EffectConsistencyTest(unittest.TestCase):
         board.apply_effect(eff, me, None)
         self.assertEqual((mine.hp, theirs.hp), (1, 1))
 
+    def test_hand_buff_hp_only_applies(self) -> None:
+        """「手牌中所有随从 +0/+2」：buff_atk 是 0 也得加血，不能被当成没效果。"""
+        board, me, foe = _board()
+        me.hand = [_card("", name="手牌随从", type="MINION", atk=2, health=3)]
+        board.apply_effect(Effect(buff_hand=True, buff_atk=0, buff_hp=2), me, None)
+        self.assertEqual((me.hand[0].atk, me.hand[0].health), (2, 5))
+
+    def test_hand_buff_atk_only_unchanged(self) -> None:
+        board, me, foe = _board()
+        me.hand = [_card("", name="手牌随从", type="MINION", atk=2, health=3)]
+        board.apply_effect(Effect(buff_hand=True, buff_atk=3, buff_hp=0), me, None)
+        self.assertEqual((me.hand[0].atk, me.hand[0].health), (5, 3))
+
+    def test_hand_buff_all_minions_not_just_first(self) -> None:
+        """「使你手牌中的随从牌获得+N生命值」是整手牌：修复前只加第一张。"""
+        eff = model.parse_effect(_card("战吼：使你手牌中的随从牌获得+1生命值。"))
+        self.assertTrue(eff.buff_hand_all)
+        board, me, foe = _board()
+        me.hand = [_card("", name=f"随从{i}", type="MINION", atk=2, health=3) for i in range(3)]
+        me.hand.append(_card("", name="法术", type="SPELL", atk=2, health=3))
+        board.apply_effect(eff, me, None)
+        self.assertEqual([(c.atk, c.health) for c in me.hand[:3]], [(2, 4), (2, 4), (2, 4)])
+        self.assertEqual((me.hand[3].atk, me.hand[3].health), (2, 3))
+
+    def test_hand_buff_double_only_touches_one_card(self) -> None:
+        """漂浮教程那族是「一张随机随从牌」：不能因为上面那族改成全加就跟着全加。"""
+        eff = model.parse_effect(_card(
+            "使一个随从和你手牌中的一张随机随从牌获得等同于本牌法力值消耗双倍的属性值。",
+            cost=2))
+        self.assertTrue(eff.buff_hand)
+        self.assertFalse(eff.buff_hand_all)
+        board, me, foe = _board()
+        me.hand = [_card("", name=f"随从{i}", type="MINION", atk=2, health=3) for i in range(3)]
+        board.apply_effect(eff, me, None)
+        changed = [i for i, c in enumerate(me.hand) if (c.atk, c.health) != (2, 3)]
+        self.assertEqual(changed, [0])
+
+    def test_hand_buff_junk_entry_is_skipped_but_logged(self) -> None:
+        """手牌里混进非 Card 的东西：跳过它，但不能静默 —— 少算一次加成要留一行记录。"""
+        board, me, foe = _board()
+        me.hand = [_JunkMinion(),
+                   _card("", name="手牌随从", type="MINION", atk=2, health=3)]
+        log = Path(tempfile.mkdtemp()) / "hsai.log"
+        with mock.patch.object(logutil, "LOG_FILE", log):
+            board.apply_effect(
+                Effect(buff_hand=True, buff_hand_all=True, buff_atk=3, buff_hp=0), me, None)
+        self.assertEqual((me.hand[0].atk, me.hand[0].health), (2, 3), "跳过的那张不能被动")
+        self.assertEqual((me.hand[1].atk, me.hand[1].health), (5, 3))
+        self.assertIn("加成失败", log.read_text(encoding="utf-8"))
+
+    def test_hand_buff_unexpected_error_is_not_swallowed(self) -> None:
+        """收窄的意义：不是 replace 会抛的那两种异常要冒出来，不能静默少算一次加成。"""
+        board, me, foe = _board()
+        me.hand = [_ExplodingMinion()]
+        with self.assertRaises(KeyError):
+            board.apply_effect(Effect(buff_hand=True, buff_atk=3, buff_hp=0), me, None)
+
     def test_unknown_effect_does_not_crash(self) -> None:
         """认不出的牌会被建议引擎降权，结算时不能崩。"""
         board, me, foe = _board()
@@ -235,10 +294,85 @@ class EffectConsistencyTest(unittest.TestCase):
         foe3.board.append(_unit("打手", atk=9))
         self.assertLess(model.evaluate(hit) - model.evaluate(safe), -400)
 
+    def test_defensive_step_ignores_unattackable_minions(self) -> None:
+        """对面斩杀线要按「这回合真能打过来多少」算。
+
+        冻结/休眠/突袭刚入场的随从场攻打不出来，用不过滤的 board_attack 会提前触发 -420。
+        """
+        for flag in ("frozen", "dormant", "rush_only", "cannot_attack_hero"):
+            with self.subTest(flag=flag):
+                hit, me, foe = _board(me=SideState(hero_hp=10))
+                foe.board.append(_unit("打手", atk=12, **{flag: True}))
+                self.assertGreaterEqual(foe.board_attack, me.hero_hp + me.armor)  # 场攻口径仍算它
+                safe, _, foe2 = _board(me=SideState(hero_hp=10))
+                foe2.board.append(_unit("打手", atk=9, **{flag: True}))
+                self.assertGreater(model.evaluate(hit) - model.evaluate(safe), -400)
+
+    def test_attackable_attack_matches_legal_actions_face_routes(self) -> None:
+        """斩杀线的口径 = legal_actions 里所有能打脸的攻击伤害之和。
+
+        以前只对着 live 的过滤条件修一半（漏了 cannot_attack_hero），这里直接
+        把两个口径钉在一起：以后任何一边改了过滤条件，这个用例都会红。
+        """
+        from hsai import policy
+
+        cases: list[tuple[str, list[Unit]]] = [
+            ("普通随从", [_unit("打手", atk=12)]),
+            ("冻结", [_unit("打手", atk=12, frozen=True)]),
+            ("休眠", [_unit("打手", atk=12, dormant=True)]),
+            ("突袭刚入场", [_unit("打手", atk=12, rush_only=True)]),
+            ("不能攻击英雄", [_unit("打手", atk=12, cannot_attack_hero=True)]),
+            ("嘲讽在场", [_unit("墙", atk=1, taunt=True), _unit("打手", atk=12)]),
+            ("多只混合", [_unit("打手", atk=7), _unit("冻住", atk=9, frozen=True),
+                          _unit("面壁", atk=9, cannot_attack_hero=True)]),
+        ]
+        for label, units in cases:
+            with self.subTest(case=label):
+                board, _, foe = _board()
+                foe.board.extend(units)
+                # 对局里打脸只有两条路：随从 attack 和英雄 hero_attack（后者这里没刀没次数）
+                face = 0
+                for a in policy.legal_actions(board, 1, None):
+                    if a.target != "enemy_hero":
+                        continue
+                    if a.kind == "attack":
+                        face += foe.board[a.unit_idx].atk
+                    elif a.kind == "hero_attack":
+                        face += max(foe.hero_atk, foe.weapon.atk if foe.weapon else 0)
+                self.assertEqual(model_eval._attackable_attack(foe), face)
+
+    def test_defensive_step_ignores_broken_weapon(self) -> None:
+        """耐久 0 的刀不能再算一次「打脸攻击力」。"""
+        hit, me, foe = _board(me=SideState(hero_hp=4))
+        foe.weapon = _unit("断刀", atk=5, hp=0)
+        self.assertGreaterEqual(foe.weapon.atk, me.hero_hp + me.armor)
+        safe, _, foe2 = _board(me=SideState(hero_hp=4))
+        foe2.weapon = _unit("断刀", atk=3, hp=0)
+        self.assertGreater(model.evaluate(hit) - model.evaluate(safe), -400)
+
     def test_default_weights_are_unchanged(self) -> None:
         self.assertEqual(sorted(model.DEFAULT_WEIGHTS),
                          ["aoe_risk", "face", "fatigue", "hand", "health", "taunt", "tempo"])
         self.assertEqual(len(model.DEFAULT_WEIGHTS), 7)
+
+
+class _JunkMinion:
+    """看着像随从牌、但不是 dataclass —— 手牌里混进来的脏数据。"""
+
+    type = "MINION"
+    atk = 2
+    health = 3
+
+
+class _ExplodingMinion:
+    """读属性就炸的东西：这不是「加成算不了」，是真 bug，不能被静默吞掉。"""
+
+    type = "MINION"
+
+    @property
+    def atk(self):
+        raise KeyError("崩了")
+
 
 if __name__ == "__main__":
     unittest.main()

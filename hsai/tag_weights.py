@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .tag_rules import TAG_ORDER
+from .tag_rules import AGGRO_TAGS, CLASS_STYLE, CONTROL_TAGS, TAG_ORDER
 
 # 基础分：12 类，键顺序跟 TAG_ORDER 一致。「未知」是看不出效果的牌，给 0 不偏不倚。
 # 「保护」是 #21 从增益里分出来的防御维度：与治疗同级（0.5），低于进攻向的解场/斩杀，
@@ -69,15 +69,10 @@ class Situation:
 def _clamp(x: float) -> float:
     return max(-1.0, min(1.0, x))
 
-def _style_tables():
-    # 延迟导入：mulligan 将来要反过来 import 本模块拿 Situation，顶层导入会成环；
-    # 函数内导入发生在调用时，那时两个模块都已加载完。职业取向表直接复用，不另造。
-    from .mulligan import AGGRO_TAGS, CLASS_STYLE, CONTROL_TAGS
-    return AGGRO_TAGS, CONTROL_TAGS, CLASS_STYLE
-
 def _styles(s: Situation):
     """(对快攻, 对控制, 我方偏快, 我方偏控制, 职业兜底说明)。"""
-    aggro, control, class_style = _style_tables()
+    # 职业取向表直接复用 tag_rules 里的，不另造。
+    aggro, control, class_style = AGGRO_TAGS, CONTROL_TAGS, CLASS_STYLE
     # 对位形态优先用预判给的标签；没标签看卡组名；再没有才按职业兜底。
     opp = set(s.opp_style)
     if not opp and s.opp_archetype:

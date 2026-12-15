@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .cards import CardDB
-from .paths import META_DIR, META_JSON
+from .paths import META_DIR
 
 # 门面：数据类 / 命名 / 聚类拆到 meta_* 子模块，显式 re-export 维持原有 import 面。
 # MetaDB 与 _load_dir 和它紧密耦合，物理留在门面里。
@@ -122,14 +122,43 @@ class MetaDB:
 
     @classmethod
     def load(cls, cards: CardDB, path: Path = META_DIR) -> MetaDB:
+        # 老单文件的路径由目录推出来（`foo/meta` -> `foo/meta.json`），默认路径下
+        # 就是 paths.META_JSON；写成推导式是为了让自定义路径也走同一套分流。
+        legacy = path.with_suffix(".json")
         if path.is_dir():
-            return cls(_load_dir(path), cards)
+            db = cls(_load_dir(path), cards)
+            if not legacy.is_file():
+                return db
+            if len(db):
+                # 目录里已经有原型、老单文件还在：不能按老路走 _migrate —— save() 会
+                # 清掉目录里「不在内存 db 里」的原型文件，对已有目录做迁移等于静默删
+                # 人数据。只读合并，两边都留。
+                db._merge_single_file(legacy)
+                return db
+            # 目录是空的（或只有坏文件）：还是第一次加载，照旧整体迁移，改名留档
+            return cls._migrate(legacy, cards)
         if path.exists():
             return cls._migrate(path, cards)
-        if path == META_DIR and META_JSON.exists():
-            # 默认路径下目录还没建，但老的单文件在 —— 第一次加载时拆开
-            return cls._migrate(META_JSON, cards)
+        if legacy.exists():
+            # 目录还没建、老的单文件在 —— 第一次加载时拆开
+            return cls._migrate(legacy, cards)
         return cls([], cards)
+
+    def _merge_single_file(self, legacy: Path) -> None:
+        """把老单文件里的原型并进内存，磁盘一个字节都不动。
+
+        id 撞车时以目录为准：磁盘上的才是 save() 和界面真正在维护的那份。
+        """
+        try:
+            payload = json.loads(legacy.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        have = {a.id for a in self.archetypes}
+        for a in self.from_json(payload, self.cards).archetypes:
+            if a.id not in have:
+                self.archetypes.append(a)
+                have.add(a.id)
+        self.normalize_priors()
 
     @classmethod
     def _migrate(cls, legacy: Path, cards: CardDB) -> MetaDB:

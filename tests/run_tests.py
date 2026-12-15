@@ -54,7 +54,7 @@ TESTS_DIR = os.path.join(ROOT, "tests")
 # 组名 -> 该组关心的 hsai 子模块前缀。前缀按「模块名等于它或以它加下划线开头」匹配，
 # 所以 model 命中 model / model_effects / model_eval，learn 命中 learn / learn_optimize。
 GROUP_DEPS: dict[str, tuple[str, ...]] = {
-    "engine": ("model", "policy"),
+    "engine": ("model", "policy", "advisor"),
     "state": ("state", "powerlog", "live", "logwatch"),
     "data": ("cards", "effects", "effect", "decks", "tags", "tag_rules",
              "tag_weights", "paths", "mulligan", "meta", "infer"),
@@ -74,6 +74,10 @@ def _imports(path: str) -> tuple[set[str], set[str]]:
             if node.module == "hsai":
                 # from hsai import advisor, cards —— 名字本身就是子模块
                 hsai.update(a.name for a in node.names)
+                continue
+            if node.module == "tests":
+                # from tests import _ui_support —— 名字本身就是 tests 下的子模块
+                local.update(a.name for a in node.names)
                 continue
             if node.module:
                 names = [node.module]
@@ -109,7 +113,9 @@ def classify() -> dict[str, set[str]]:
     groups: dict[str, set[str]] = {}
     for group, deps in GROUP_DEPS.items():
         if group == "ui":
-            ui = {m for m in mods if "_ui_support" in imported[m][1]}
+            ui = {m for m in mods
+                  if "_ui_support" in imported[m][1]
+                  or any(mod == "ui" or mod.startswith("ui_") for mod in imported[m][0])}
             # 复用界面测试里的 _Case 的，也会建窗，同样算界面层
             while True:
                 grown = ui | {m for m in mods if imported[m][1] & ui}
@@ -137,12 +143,19 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     groups = classify()
+    unclassified = [m for m in test_modules()
+                    if not any(m in groups[g] for g in groups)]
     if args.list:
         for name in test_modules():
             tag = "、".join(g for g in sorted(groups) if name in groups[g])
             print(f"{name:<34} {tag or '（未归类）'}")
         print(f"\n共 {len(test_modules())} 个文件"
               f"；" + "、".join(f"{g} {len(groups[g])}" for g in sorted(groups)))
+        if unclassified:
+            print(f"\n未归类 {len(unclassified)} 个："
+                  + "、".join(unclassified)
+                  + " —— 加新测试文件要回 GROUP_DEPS / classify() 登记")
+            return 1
         return 0
 
     loader = unittest.TestLoader()
@@ -156,6 +169,12 @@ def main(argv: list[str] | None = None) -> int:
             picked = set(test_modules())
         if args.fast:
             picked -= groups["ui"]
+        # 未归类的文件不属于任何组，--group 选不中它们，得说一声
+        if args.group and unclassified:
+            print(f"警告：{len(unclassified)} 个文件未归类（"
+                  + "、".join(unclassified)
+                  + "），不属于所选组，本次没跑；--fast 和全量会跑到它们。",
+                  file=sys.stderr)
         # tests/ 没有 __init__.py，靠命名空间包按 tests.xxx 导入
         suite = loader.loadTestsFromNames([f"tests.{n}" for n in sorted(picked)])
     else:

@@ -312,7 +312,6 @@ class Renderer:
             fg=header_fg,
         )
         self.source_label.config(text="示例" if snap.get("demo") else "", fg=YELLOW if snap.get("demo") else MUTED)
-        self._sync_bar("等待对局")
 
         # 只在「我方回合且对局进行中」展示 AI 决策；否则上一回合的建议会一直挂着，
         # 看起来像“现在该这么打”，而实际上已经轮不到你了。

@@ -438,17 +438,33 @@ class Advisor:
         # 新局判定跟 ui._update 同源：watcher 每局换对象，回放里靠 _create_ts 变化。
         # 卡组只在局首重读，局内冻结，免得半局换牌库。
         game_ts = str(getattr(st, "_create_ts", "") or "")
+        prev_ts = self._deck_game_ts
+        new_game = self._deck_state is not None and (
+            self._deck_state is not st or game_ts != prev_ts)
         if self._deck_state is None:
             # 首帧只认基线：__init__ 已经读过，别覆盖调用方刚设的卡组字段。
             # 清空要在 board_from_state 之前，否则上一局的英雄技能规则会串到新局
             _PASSIVE_RULE.clear()
-            self._deck_state = st
-            self._deck_game_ts = game_ts
-        elif self._deck_state is not st or game_ts != self._deck_game_ts:
+        elif new_game:
             _PASSIVE_RULE.clear()
             self._reload_deck()
-            self._deck_state = st
-            self._deck_game_ts = game_ts
+        self._deck_state = st
+        self._deck_game_ts = game_ts
+        # 换了局：把「这一局只记一次」的开关和上一局的记录清掉。不能等看见了 game_over
+        # 才清 —— 日志半途接入时上一局的结束永远不会出现，_recorded 一直是假，
+        # 上一局的回合记录和留牌开关就会串进下一局（ui._update 已经这么干了）。
+        # 新状态自己已是 game_over、_create_ts 又没变时除外：那是同一局被重放
+        # （日志重建 / 回放循环），清掉会让同一局再记一遍，还会擦掉刚出的复盘。
+        if new_game and not (st.game_over and game_ts == prev_ts):
+            self._recorded = False
+            self._mulligan_shown = False
+            self._mulligan_advice = None
+            self._turn_rec = None
+            self._last_advice = None
+            self._game_turns = []
+            self.last_findings = []
+            self._issues = []
+            self._unknown_turn_seen = set()
         # 卡组张数优先用登记过的（40 张卡组也能算对）。同步给状态层：
         # 抽牌计数的物理上限和这里的牌库反推必须是同一个数。
         deck_total = len(self.our_deck) or 30
@@ -611,18 +627,6 @@ class Advisor:
             except Exception as exc:      # 之前这里静默吞掉，导致复盘不更新却毫无线索
                 _log_err(f"finish_game 失败：{type(exc).__name__}: {exc}")
             self._recorded = True
-        if not st.game_over and self._recorded:
-            # 新对局开始了：必须把「这一局只记一次」的开关重置，
-            # 否则同一个进程里第二局之后都不会再记录/复盘/学习。
-            self._recorded = False
-            self._mulligan_shown = False
-            self._mulligan_advice = None
-            self._turn_rec = None
-            self._last_advice = None
-            self._game_turns = []
-            self.last_findings = []
-            self._issues = []
-            self._unknown_turn_seen = set()
         self._collect_issues(st, snap)
         if st.game_over:
             # 每一帧都给，别只在第一次 game_over 时给（否则窗口二次渲染就丢了）
@@ -1069,4 +1073,3 @@ class Advisor:
                 _memory.record_opponent(opp.class_en or "", truth.name)
             except Exception as exc:
                 _log_err(f"记录对手形态失败：{type(exc).__name__}: {exc}")
-

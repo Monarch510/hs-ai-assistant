@@ -91,9 +91,25 @@ class DryRunTest(unittest.TestCase):
         self.save.assert_not_called()
 
     def test_dry_run_help_describes_import(self) -> None:
-        src = Path(cli_mod.__file__).read_text(encoding="utf-8")
-        self.assertNotIn("rebuild 时只演练", src)
-        self.assertIn('choices=["list", "import", "sync-box"]', src)
+        """--dry-run 的说明只提 import / sync-box；rebuild 要连 argparse 都不收。"""
+        buf = io.StringIO()
+        with mock.patch.object(cli_mod, "_fix_streams"), \
+                mock.patch.object(cli_mod, "_ensure_console"), \
+                contextlib.redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as code:
+                cli_mod.main(["meta", "--help"])
+        self.assertEqual(code.exception.code, 0)
+        out = buf.getvalue()
+        self.assertIn("{list,import,sync-box}", out)
+        self.assertIn("--dry-run", out)
+        self.assertNotIn("rebuild", out)
+        with mock.patch.object(cli_mod, "_fix_streams"), \
+                mock.patch.object(cli_mod, "_ensure_console"), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as rejected:
+                cli_mod.main(["meta", "rebuild"])
+        self.assertEqual(rejected.exception.code, 2)
 
 
 # ⑯ 合法 JSON 但结构错：中文提示 + 非 0，不裸 traceback

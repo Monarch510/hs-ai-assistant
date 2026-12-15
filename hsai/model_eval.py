@@ -147,6 +147,22 @@ def _adjacency_value(side_state) -> float:
         total += buff * neighbors * 0.5
     return total
 
+def _attackable_attack(side_state) -> int:
+    """这一方能打到脸的攻击力。
+
+    board_attack 是「场攻」口径（不算冻结/休眠/突袭，也不算武器），
+    但判断对面斩杀线用的是「现在真能打过来多少」，口径必须和 legal_actions 一致：
+    冻结/休眠/突袭刚入场/不能攻击英雄的随从都打不了脸，武器耐久为 0 只是把刀，
+    不能再算一次攻击力。
+    """
+    total = sum(u.atk * u.max_attacks for u in side_state.board
+                if u.alive and u.atk > 0 and not u.frozen and not u.dormant
+                and not u.rush_only and not u.cannot_attack_hero)
+    weapon = side_state.weapon
+    if weapon is not None and (weapon.hp or 0) > 0 and not weapon.cannot_attack_hero:
+        total += weapon.atk
+    return total
+
 def evaluate(board: Board, weights: dict[str, float] | None = None, aoe_risk: float = 0.0,
              perspective: int = 0) -> float:
     """从 perspective 这一方视角给局面打分。数值本身无意义，只用于横向比较。"""
@@ -207,7 +223,7 @@ def evaluate(board: Board, weights: dict[str, float] | None = None, aoe_risk: fl
     # 单独处理（按伤害贪心拼完整顺序）。
     # 固定阶跃，不是可调权重：DEFAULT_WEIGHTS 里没有 lethal_bonus，
     # w.get(..., 1.0) 看着像参数，实际外部传 100 就会把分数压掉 42000
-    foe_reach = foe.board_attack + (foe.weapon.atk if foe.weapon else 0)
+    foe_reach = _attackable_attack(foe)
     if foe_reach >= me.hero_hp + me.armor:
         score -= 420
     return score

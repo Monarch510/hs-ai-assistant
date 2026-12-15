@@ -7,7 +7,7 @@ from unittest import mock
 from hsai import cards, review
 from hsai import advisor as advisor_mod
 from hsai.state import ZONE_PLAY, Entity, GameState
-from hsai import cards, infer, meta
+from hsai import cards
 
 import unittest
 from pathlib import Path
@@ -165,7 +165,12 @@ class RiskManaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = cards.load()
-        cls.predictor = infer.DeckPredictor(meta.MetaDB.load(cls.db), cls.db)
+        # 读真实 data/meta/ 的话干净 clone 里该职业没有原型，aoe_risk 恒为 0，断言形同虚设
+        cls.meta = MetaDB([
+            Archetype(id="test_warlock", name="测试术士", card_class="WARLOCK", prior=1.0,
+                      cards={"CORE_CS2_062": 2, "CORE_EX1_312": 1}, source="import"),
+        ], cls.db)
+        cls.predictor = DeckPredictor(cls.meta, cls.db)
 
     def _risk(self, mana: int) -> tuple[float, float]:
         pred = self.predictor.predict(

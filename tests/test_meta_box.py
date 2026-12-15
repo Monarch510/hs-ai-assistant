@@ -423,5 +423,51 @@ class SyncFailureTest(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in meta_dir.glob("*.json")), ["old.json"])
 
 
+class SyncDryRunTest(unittest.TestCase):
+    """sync-box --dry-run 必须真的不落盘：以前它照样写盘，还会备份并清空旧库。"""
+
+    def _run(self, *, dry_run):
+        with tempfile.TemporaryDirectory() as d:
+            meta_dir = Path(d) / "meta"
+            meta_dir.mkdir()
+            old = meta_dir / "old.json"
+            old.write_text("{}", encoding="utf-8")
+            before = old.stat().st_mtime_ns
+            dir_before = meta_dir.stat().st_mtime_ns
+            base = datetime.now() - timedelta(hours=1)
+            entries = [_entry(time=(base - timedelta(minutes=i)).strftime("%Y-%m-%d %H:%M:%S"))
+                       for i in range(5)]
+            stats = {"bytes": 0, "entries": len(entries), "chunks": 1,
+                     "oldest": entries[-1]["time"], "newest": entries[0]["time"]}
+            args = cli_namespace(dry_run=dry_run, days=3, min_decks=1)
+            # sync 里的 META_DIR 是调用时才 import 的，两处都挡住，绝不能碰真实 data/meta
+            with mock.patch.object(meta_box, "fetch_recent", return_value=(entries, stats)), \
+                 mock.patch.object(cli_meta, "_db", return_value=_FakeDB()), \
+                 mock.patch.object(cli_meta, "META_DIR", meta_dir), \
+                 mock.patch("hsai.paths.META_DIR", meta_dir), \
+                 redirect_stdout(io.StringIO()) as out:
+                rc = cli_meta.cmd_meta(args)
+            return (rc, out.getvalue(), sorted(p.name for p in meta_dir.glob("*.json")),
+                    before, old.stat().st_mtime_ns if old.exists() else None,
+                    dir_before, meta_dir.stat().st_mtime_ns)
+
+    def test_dry_run_writes_nothing_and_leaves_mtime(self) -> None:
+        rc, out, names, before, after, dir_before, dir_after = self._run(dry_run=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(names, ["old.json"])
+        self.assertEqual(after, before, "dry-run 不该动到库文件")
+        self.assertEqual(dir_after, dir_before, "dry-run 不该动到目录")
+        self.assertIn("将写入", out)
+        self.assertIn("--dry-run", out)
+
+    def test_without_dry_run_still_writes_and_backs_up(self) -> None:
+        rc, out, names, _, after, _, _ = self._run(dry_run=False)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("old.json", names)
+        self.assertEqual(len(names), 1)
+        self.assertIsNone(after, "旧库应已被移进备份目录")
+        self.assertIn("旧库已备份到", out)
+
+
 if __name__ == "__main__":
     unittest.main()

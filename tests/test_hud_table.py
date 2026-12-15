@@ -73,6 +73,30 @@ class HudTableTest(unittest.TestCase):
         row = hud_row({**self.side, "mana": 3, "max_mana": 5}, "对手")
         self.assertIn("法力 3/5", row)
 
+    def test_missing_health_and_armor_show_unknown(self):
+        """缺字段 ≠ 0：读不到要显「未知」，猜个 0 会让人误判斩杀线。"""
+        vals = hud_table({"hand_count": 3, "deck_count": 5, "board": []})
+        self.assertEqual(vals["血量"], "未知")
+        self.assertEqual(vals["护甲"], "未知")
+
+    def test_real_zero_health_and_armor_still_show_zero(self):
+        """真 0 照写 0：与「未知」必须能分开看。"""
+        vals = hud_table({"health": 0, "armor": 0, "hand_count": 3,
+                          "deck_count": 5, "board": []})
+        self.assertEqual(vals["血量"], "0")
+        self.assertEqual(vals["护甲"], "0")
+
+    def test_missing_weapon_atk_keeps_attack_sum_a_number(self):
+        # 场攻是加出来的：武器读不到只能当 0 加，不能把整项变成 None/「未知」
+        self.assertEqual(hud_table({**self.side, "weapon": {}})["场攻"], "5")
+        self.assertEqual(hud_table({**self.side, "weapon": None})["场攻"], "5")
+        self.assertNotIn("武器", hud_extra({**self.side, "weapon": {"atk": None}}, "我方"))
+
+    def test_hud_row_missing_health_shows_unknown(self):
+        row = hud_row({"hand_count": 1, "deck_count": 5, "board": []}, "我方")
+        self.assertIn("我方 未知 血", row)
+        self.assertIn("场攻 0", row)
+
 
 if __name__ == "__main__":
     unittest.main()

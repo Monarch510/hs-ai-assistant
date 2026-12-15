@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -72,10 +73,12 @@ def load_pending(path: Path | str | None = None, prune: bool = False,
         return rows
     # 写回精简后的清单；写失败宁可留着重复项也不丢数据
     try:
-        target.write_text(
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_text(
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept),
             encoding="utf-8",
         )
+        os.replace(tmp, target)
     except OSError:
         return rows
     return kept

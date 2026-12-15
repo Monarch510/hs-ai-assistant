@@ -55,7 +55,9 @@ def queue_request(prompt: str, workspace_path: str) -> bool:
     }
     try:
         REQUEST_FILE.parent.mkdir(parents=True, exist_ok=True)
-        REQUEST_FILE.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp = REQUEST_FILE.with_suffix(REQUEST_FILE.suffix + ".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, REQUEST_FILE)
     except OSError:
         return False
     return True

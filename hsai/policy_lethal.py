@@ -7,7 +7,7 @@ from typing import Any
 from .cards import CardDB
 from .model import Board, can_hit_face, hero_power_effect, is_passive_hero_power, parse_effect
 from .model_effects import unit_spell_damage
-from .policy_actions import Action, apply_action, legal_actions
+from .policy_actions import Action, apply_action, effective_cost, legal_actions
 
 
 def max_face_damage(board: Board, side: int, cards: CardDB | None = None) -> dict[str, Any]:
@@ -34,11 +34,18 @@ def max_face_damage(board: Board, side: int, cards: CardDB | None = None) -> dic
     if hero_atk > 0 and not (me.weapon is not None and me.weapon.cannot_attack_hero):
         # 0 次表示本回合已经打过，不能当成「未知按 1 次算」
         n_swings = max(0, me.hero_attacks_left)
-        # 有武器就按耐久夹次数：advisor 的 hero_atk 已含武器攻击力，
-        # 不能靠 weapon_atk > hero_atk 判断（那个比较恒 False，碎刀也会算成两段）
         if me.weapon is not None:
-            n_swings = min(n_swings, max(0, me.weapon.hp))
-        swings.extend([hero_atk] * n_swings)
+            # 有武器就按耐久夹次数：advisor 的 hero_atk 已含武器攻击力，
+            # 不能靠 weapon_atk > hero_atk 判断（那个比较恒 False，碎刀也会算成两段）
+            durability = max(0, me.weapon.hp)
+            swings.extend([hero_atk] * min(n_swings, durability))
+            # 刀碎（耐久 0）之后英雄还能再挥：apply_action 同口径会把武器加成
+            # 从 hero_atk 里退掉，那一次只剩 hero_atk - 武器攻击力
+            tail = max(0, hero_atk - me.weapon.atk)
+            if tail:
+                swings.extend([tail] * max(0, n_swings - durability))
+        else:
+            swings.extend([hero_atk] * n_swings)
 
     attack = sum(swings)
     taunt_hp = sum((3 if u.divine else u.hp) for u in taunts)
@@ -75,7 +82,9 @@ def max_face_damage(board: Board, side: int, cards: CardDB | None = None) -> dic
             continue
         eff = parse_effect(card)
         is_face = can_hit_face(eff, any(u.alive for u in foe.board))
-        net = card.cost - (eff.mana or 0)
+        # 斩杀口径必须和 legal_actions / apply_action 一致，否则条件减费的直伤牌
+        # 能打却按原费进不了斩杀
+        net = effective_cost(card, board, side, db) - (eff.mana or 0)
         if is_face:
             pool.append((net, eff.damage + bonus, card.name))
             face_spells.append(card.name)

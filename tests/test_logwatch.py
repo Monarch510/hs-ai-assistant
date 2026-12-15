@@ -101,6 +101,25 @@ class SetupLogConfigTest(unittest.TestCase):
         self._setup(dry_run=True)
         self.assertFalse((self.tmp / "log.config").exists())
 
+    def test_write_is_atomic_and_backup_is_complete(self) -> None:
+        target = self.tmp / "log.config"
+        old = "[Other]\nLogLevel=2\n"
+        target.write_text(old, encoding="utf-8")
+        self._setup()
+        self.assertEqual(target.read_text(encoding="utf-8"), logwatch.LOG_CONFIG_BODY)
+        self.assertEqual((self.tmp / "log.config.bak").read_text(encoding="utf-8"), old)
+        self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.endswith(".tmp")], [],
+                         "临时文件必须被 os.replace 挪走，不能留在炉石目录里")
+
+    def test_dry_run_leaves_existing_config_and_backup_alone(self) -> None:
+        target = self.tmp / "log.config"
+        old = "[Other]\nLogLevel=2\n"
+        target.write_text(old, encoding="utf-8")
+        self._setup(dry_run=True)
+        self.assertEqual(target.read_text(encoding="utf-8"), old)
+        self.assertFalse((self.tmp / "log.config.bak").exists())
+        self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.endswith(".tmp")], [])
+
     def test_ignores_non_hearthstone_dir(self) -> None:
         empty = Path(tempfile.mkdtemp(prefix="hsai_empty_"))
         targets = logwatch.log_config_targets([empty], include_ambient=False)

@@ -360,9 +360,12 @@ def sync(cutoff: datetime, db: CardDB, *, days: int = 7, per_class: int = 5,
          mode: str = "标准", min_decks: int = 5, keep: bool = False,
          meta_dir: Path | None = None, url: str = DEFAULT_URL,
          max_bytes: int = 64 * 1024 * 1024, chunk: int = 4 * 1024 * 1024,
-         _fetch: Callable[[int, int, str], bytes] | None = None
+         _fetch: Callable[[int, int, str], bytes] | None = None, write: bool = True
          ) -> tuple[dict[str, Any], Path | None]:
-    """组合 fetch → aggregate → write，返回 (report, backup_dir)。失败由 CLI 兜底。"""
+    """组合 fetch → aggregate → write，返回 (report, backup_dir)。失败由 CLI 兜底。
+
+    write=False 只到 aggregate（CLI 的 --dry-run）：报告照出，一个字都不落盘。
+    """
     from .paths import META_DIR
 
     entries, stats = fetch_recent(cutoff, max_bytes=max_bytes, chunk=chunk, url=url, _fetch=_fetch)
@@ -370,6 +373,9 @@ def sync(cutoff: datetime, db: CardDB, *, days: int = 7, per_class: int = 5,
                                    per_class=per_class, min_decks=min_decks)
     report["fetch"] = stats
     report["days"] = days
+    if not write:
+        report["backup"] = ""
+        return report, None
     backup_dir = write_archetypes(archetypes, meta_dir or META_DIR, db=db,
                                   mode=mode, backup=not keep)
     report["backup"] = str(backup_dir) if backup_dir else ""

@@ -14,7 +14,7 @@ from hsai import cards
 from hsai.cards import Card, CardDB, _from_row, _parse_card, _to_row
 from hsai.model import Board, SideState, Unit, parse_effect
 from hsai.model_effects import devourer_variant_id
-from hsai.policy_actions import Action, _effective_cost, apply_action
+from hsai.policy_actions import Action, apply_action, effective_cost
 from hsai.powerlog import Event
 from hsai.state import Entity, GameState, T_ZONE, ZONE_HAND, ZONE_PLAY
 
@@ -106,20 +106,20 @@ class MedivhCostTest(unittest.TestCase):
         me = SideState(mana=5)
         foe = SideState()
         board = Board([me, foe])
-        self.assertEqual(_effective_cost(self.card, board, 0, self.db), 5)
+        self.assertEqual(effective_cost(self.card, board, 0, self.db), 5)
 
         me.board.append(Unit(card_id="BE_287", name="传说随从", atk=8, hp=1))
-        self.assertEqual(_effective_cost(self.card, board, 0, self.db), 1)
+        self.assertEqual(effective_cost(self.card, board, 0, self.db), 1)
         me.board.clear()
 
         me.weapon = Unit(card_id="LEGENDARY_WEAPON", name="传说武器", atk=3, hp=2)
         card = Card(id="LEGENDARY_WEAPON", name="传说武器", cost=3, type="WEAPON",
                     rarity="LEGENDARY")
-        self.assertEqual(_effective_cost(self.card, board, 0, CardDB([card])), 1)
+        self.assertEqual(effective_cost(self.card, board, 0, CardDB([card])), 1)
         me.weapon = None
 
         me.has_legendary_quest = True
-        self.assertEqual(_effective_cost(self.card, board, 0, self.db), 1)
+        self.assertEqual(effective_cost(self.card, board, 0, self.db), 1)
         me.has_legendary_quest = False
 
     def test_normal_spell_not_discounted(self) -> None:
@@ -128,7 +128,7 @@ class MedivhCostTest(unittest.TestCase):
         me = SideState()
         board = Board([me, SideState()])
         me.board.append(Unit(card_id="BE_287", name="传说随从", atk=8, hp=1))
-        self.assertEqual(_effective_cost(normal, board, 0, self.db), 5)
+        self.assertEqual(effective_cost(normal, board, 0, self.db), 5)
 
 
 class DevourerVariantTest(unittest.TestCase):
@@ -186,7 +186,9 @@ class SourceShapeTest(unittest.TestCase):
         for rel in ("hsai/cards.py", "hsai/state.py", "hsai/model_units.py",
                     "hsai/model_effects.py", "hsai/advisor.py", "hsai/policy_actions.py"):
             with self.subTest(file=rel):
-                ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+                tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+                self.assertIsInstance(tree, ast.Module)
+                self.assertTrue(tree.body, f"{rel} 解析出空模块（文件被截断？）")
 
 
 if __name__ == "__main__":

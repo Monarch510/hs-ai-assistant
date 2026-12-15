@@ -156,6 +156,7 @@ class Effect:
     steal: bool = False       # 夺取控制权
     pending_buff: int = 0     # 延迟加成：下一个随从 +N/+N（玛维）
     buff_hand: bool = False   # 顺带 buff 手牌里的随从
+    buff_hand_all: bool = False  # 手牌里的随从「全部」吃到（否则只点一张随机牌）
     summon_self: bool = True  # 召唤给施法方
     summon_opp: bool = False  # 召唤给对方（「为每个玩家召唤」）
     opp_hand_delta: int = 0   # 对手手牌张数变化（偷牌为负）
@@ -437,7 +438,9 @@ def parse_effect(card: Card) -> Effect:
     if m := _SUMMON_RE.search(text):
         eff.summon_atk, eff.summon_hp = int(m.group(1)), int(m.group(2))
     if m := re.search(r"手牌中的随从牌获得\+(\d+)生命值", text):
+        # 「使你手牌中的随从牌获得+N生命值」是整手牌都吃，不是只加第一张
         eff.buff_hand = True
+        eff.buff_hand_all = True
         eff.buff_hp = max(eff.buff_hp, int(m.group(1)))
     if "为每个玩家召唤" in text:
         eff.summon_self, eff.summon_opp = True, True
@@ -704,6 +707,7 @@ def parse_effect(card: Card) -> Effect:
         or eff.divine_shield or eff.bonus_only or eff.random_damages
         or eff.grant_lifesteal or eff.transform_bump or eff.arms_adjacent
         or eff.minion_only  # 残骸遍野：伤害取决于残骸数，本局为 0 也算已建模
+        or eff.buff_hand_all
     ) or card.type in ("MINION", "WEAPON", "HERO", "LOCATION")
     # 美味奶酪：召唤物费用随在手回合数成长，加在表规则给出的基础上
     if eff.summon_cost and eff.summon_cost_growth and card.turns_in_hand:

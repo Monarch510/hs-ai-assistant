@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="list 看全部 / import 导入外部卡组表 / sync-box 从炉石盒子同步")
     m.add_argument("--file", default="")
     m.add_argument("--dry-run", action="store_true", dest="dry_run",
-                   help="import 时只演练，不写盘")
+                   help="import / sync-box 只演练，不写盘")
     m.add_argument("--days", type=int, default=7, help="sync-box：同步最近几天的卡组（默认 7）")
     m.add_argument("--per-class", type=int, default=5, help="sync-box：每职业保留几个流派（默认 5）")
     m.add_argument("--mode", default="标准", help="sync-box：游戏模式（默认 标准）")

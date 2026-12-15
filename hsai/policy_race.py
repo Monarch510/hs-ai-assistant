@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import logutil
 from .model import Board, hero_power_effect, is_passive_hero_power
 from .policy_actions import Action, apply_action
 from .policy_lethal import max_face_damage
@@ -106,7 +107,10 @@ def _mode_allows(action: Action, before: Board, side: int, mode: str, cards) -> 
     # 注意是差值：交换会降低我方价值，只看我方会永远判成亏
     try:
         after = apply_action(before, side, action, cards)
-    except Exception:
+    except Exception as exc:
+        # 这里模拟的是「任意一个合法动作」，异常面取决于动作本身，收窄不了，
+        # 所以留 Exception；但静默当成「划算」会让决策错了也看不出来，记一行。
+        logutil.log(f"_worth_trading 模拟 {action.kind} 失败：{type(exc).__name__}: {exc}")
         return True
     gain = ((board_threat(after, side, cards) - board_threat(after, 1 - side, cards))
             - (board_threat(before, side, cards) - board_threat(before, 1 - side, cards)))

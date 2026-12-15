@@ -79,6 +79,7 @@ def _mulligan_phase(
     side_idx: int,
     cards: CardDB,
     *,
+    first: int,
     opp_tags: Sequence[str],
     weights: dict[str, float] | None,
     do_mulligan: bool,
@@ -88,8 +89,10 @@ def _mulligan_phase(
         return
     hand = list(side.hand)
     for card in hand:
+        # 先手只认一个来源：run_game 里定下来的 first（seed % 2）。
+        # 以前这里写死 side_idx == 0，奇数 seed 时先手方会被贴上后手补偿的标签。
         advice = mulligan.advise(
-            [card], cards=cards, prediction=None, our_tags=opp_tags, is_first=side_idx == 0, weights=weights
+            [card], cards=cards, prediction=None, our_tags=opp_tags, is_first=side_idx == first, weights=weights
         )
         if advice and advice[0]["action"] == "toss" and side.deck:
             side.hand.remove(card)
@@ -102,6 +105,26 @@ def _reset_attacks(side: SideState) -> None:
     # 两个计数器都置位会让 apply_action 每回合多打一次
     side.weapon_attacks_left = 0
     side.hero_attacks_left = side.weapon.max_attacks if side.weapon is not None else 1
+
+def _begin_turn(side: SideState) -> None:
+    """一方回合开始时的状态刷新。
+
+    口径对齐 live：突袭和休眠都只作用在「刚入场那一回合」，live 每帧按
+    fresh / DORMANT 标签重建，sim 只能在自己的回合开始把它们清掉。
+    冻结**不在这里清**：冻住是要吃掉这一回合的攻击，回合结束才解冻。
+    """
+    _reset_attacks(side)
+    for u in side.board:
+        if not u.alive:
+            continue
+        u.attacks_left = u.max_attacks
+        u.rush_only = False
+        u.dormant = False
+
+def _end_turn(side: SideState) -> None:
+    # live 的 FROZEN 标签也是在这时消失（冻住的那一回合已经过去了）
+    for u in side.board:
+        u.frozen = False
 
 def run_game(
     deck_a: Sequence[Card],
@@ -129,7 +152,7 @@ def run_game(
     sides[1].deck = list(deck_b)
     sides[0].hero_class = class_a or (getattr(deck_a[0], "card_class", "NEUTRAL") if deck_a else "NEUTRAL")
     sides[1].hero_class = class_b or (getattr(deck_b[0], "card_class", "NEUTRAL") if deck_b else "NEUTRAL")
-    board = Board(sides, turn=1, active=first, cards=cards)
+    board = Board(sides, turn=1, active=first, cards=cards, rng=rng)
 
     for idx in (0, 1):
         _draw(sides[idx], board, 3 if idx == first else 4)
@@ -137,9 +160,9 @@ def run_game(
     mw_b = mulligan_weights_b if mulligan_weights_b is not None else mulligan_weights
     for idx in (0, 1):
         if idx == 0:
-            _mulligan_phase(board, 0, cards, opp_tags=(), weights=mw_a, do_mulligan=do_mulligan)
+            _mulligan_phase(board, 0, cards, first=first, opp_tags=(), weights=mw_a, do_mulligan=do_mulligan)
         else:
-            _mulligan_phase(board, 1, cards, opp_tags=(), weights=mw_b, do_mulligan=do_mulligan)
+            _mulligan_phase(board, 1, cards, first=first, opp_tags=(), weights=mw_b, do_mulligan=do_mulligan)
 
     agents = [
         greedy_agent(weights_a, aoe_risk_a),
@@ -156,12 +179,7 @@ def run_game(
         side.max_mana = max(1, min(10, own_turn))
         side.mana = side.max_mana
         side.hero_power_used = False
-        _reset_attacks(side)
-        for u in side.board:
-            if not u.alive:
-                continue
-            u.attacks_left = u.max_attacks
-            u.frozen = False
+        _begin_turn(side)
 
         _draw(side, board, 1)
         if side.hero_hp <= 0:
@@ -180,6 +198,7 @@ def run_game(
         if board.sides[0].hero_hp <= 0 or board.sides[1].hero_hp <= 0:
             winner = 1 if board.sides[0].hero_hp <= 0 else 0
             return GameOutcome(winner, turn_no, list(board.log) if trace else [], (board.sides[0].hero_hp, board.sides[1].hero_hp))
+        _end_turn(side)
 
     return GameOutcome(None, turn_no, list(board.log) if trace else [], (board.sides[0].hero_hp, board.sides[1].hero_hp))
 

@@ -16,16 +16,20 @@ HUD_ROWS = ("血量", "护甲", "法力", "手牌数", "牌库数", "场攻")
 
 
 def _hud_values(side: dict[str, Any]) -> dict[str, Any]:
-    """对战信息共用的取值：竖列表和旧的一行式都从这里读，口径不会分叉。"""
+    """对战信息共用的取值：竖列表和旧的一行式都从这里读，口径不会分叉。
+
+    血量 / 护甲 / 武器攻击力「读不到」就留 None，不能 `or 0`：展示方要把它显示成
+    「未知」，而 0 是真读数，混成一个数会让人误判斩杀线（硬规则 6）。
+    """
     board = [m for m in (side.get("board") or []) if m.get("atk")]
     weapon = side.get("weapon") or {}
     return {
-        "hp": side.get("health") or 0,
-        "armor": side.get("armor") or 0,
+        "hp": side.get("health"),
+        "armor": side.get("armor"),
         "mana": side.get("mana"),
         "max_mana": side.get("max_mana"),
         "board_atk": sum(int(m.get("atk") or 0) for m in board),
-        "weapon_atk": weapon.get("atk") or 0,
+        "weapon_atk": weapon.get("atk"),
         "weapon": weapon,
         "deck": side.get("deck_count"),
         "estimated": bool(side.get("deck_estimated")),
@@ -38,14 +42,14 @@ def hud_table(side: dict[str, Any]) -> dict[str, str]:
     v = _hud_values(side)
     deck = v["deck"]
     return {
-        "血量": str(v["hp"]),
-        "护甲": str(v["armor"]),
+        "血量": "未知" if v["hp"] is None else str(v["hp"]),
+        "护甲": "未知" if v["armor"] is None else str(v["armor"]),
         # 当前/上限，上限读不到显示未知
         "法力": ("未知" if not v["max_mana"] else f"{v['mana'] or 0}/{v['max_mana']}"),
         "手牌数": "未知" if v["hand"] is None else str(v["hand"]),
         "牌库数": ("未知" if deck is None else
                  f"约{deck}" if v["estimated"] else str(deck)),
-        "场攻": str(v["board_atk"] + v["weapon_atk"]),
+        "场攻": str(v["board_atk"] + (v["weapon_atk"] or 0)),
     }
 
 
@@ -95,14 +99,14 @@ def hud_row(side: dict[str, Any], label: str) -> str:
     else:
         deck_text = f"约{deck}" if v["estimated"] else str(deck)
     # 血量和护甲分开两个数，别把甲加进血里让人误判斩杀线；墓地数不再摆上来
-    parts = [f"{label} {hp} 血"]
+    parts = [f"{label} {'未知' if hp is None else hp} 血"]
     if armor:
         parts.append(f"{armor} 甲")
     # 当前/上限，上限读不到显示未知
     mana_text = "未知" if not v["max_mana"] else f"{v['mana'] or 0}/{v['max_mana']}"
     parts.append(f"法力 {mana_text}")
     parts += [f"手牌 {'未知' if hand is None else hand}",
-              f"牌库 {deck_text}", f"场攻 {board_atk + weapon_atk}"]
+              f"牌库 {deck_text}", f"场攻 {board_atk + (weapon_atk or 0)}"]
     secrets = side.get("secrets") or []
     if secrets:
         # 隐藏奥秘没有 cardId：数量照算，但标出「认不出是哪张」

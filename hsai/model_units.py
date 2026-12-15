@@ -12,6 +12,7 @@ import itertools
 import random
 from dataclasses import dataclass, field
 
+from . import logutil
 from .cards import Card
 from .model_effects import Effect, atk_matches, parse_effect, unit_spell_damage, zhaoshi_cost
 
@@ -175,15 +176,19 @@ class Board:
     """两方 + 回合信息。side 0 = 我方，side 1 = 对方。"""
 
     def __init__(self, sides: list[SideState], turn: int = 1, active: int = 0,
-                 cards: "CardDB | None" = None) -> None:
+                 cards: "CardDB | None" = None, rng: "random.Random | None" = None) -> None:
         self.sides = sides
         self.turn = turn
         self.active = active
         self.log: list[str] = []
         self.cards = cards
+        # 随机召唤这类结算的随机源：由调用方（sim 的 run_game）把种子 rng 传进来，
+        # 不传就退回全局 random（live 侧从不走 apply_effect，行为不变）
+        self.rng = rng
 
     def clone(self) -> "Board":
-        b = Board([s.clone() for s in self.sides], self.turn, self.active, self.cards)
+        # rng 跟着传：克隆盘面上结算随机召唤时，用的还是同一路随机流
+        b = Board([s.clone() for s in self.sides], self.turn, self.active, self.cards, self.rng)
         b.log = list(self.log)
         return b
 
@@ -280,16 +285,23 @@ class Board:
         if eff.choose_one and eff.choices:
             eff = self._pick_choice(my_side, foe_side, eff)
 
-        if eff.buff_hand and eff.buff_atk and caster.hand:
+        # 只加血的「手牌中随从 +0/+N」也要生效，所以不能拿 buff_atk 当门闩
+        if eff.buff_hand and caster.hand:
             for k, hc in enumerate(caster.hand):
                 if hc is not None and getattr(hc, "type", "") == "MINION":
                     try:
                         caster.hand[k] = dataclasses.replace(
                             hc, atk=(hc.atk or 0) + eff.buff_atk,
                             health=(hc.health or 0) + eff.buff_hp)
-                    except Exception:
-                        pass
-                    break
+                    except (TypeError, AttributeError) as exc:
+                        # 手牌里混进非 Card 的东西（上面那层 getattr 已经放过它）：
+                        # replace 会抛 TypeError，取 atk / health 会抛 AttributeError，
+                        # 就这两面；别的异常是真 bug，要炸出来。
+                        # 但少算一次 buff 会让手牌估值偏低，静默跳过查不出原因，记一行。
+                        logutil.log(f"手牌随从加成失败：{type(exc).__name__}: {exc}")
+                    # 「手牌中的随从牌获得+N生命值」是整手牌；漂浮教程那类只点一张随机牌
+                    if not eff.buff_hand_all:
+                        break
 
         if eff.set_hp:
             for side_ in (my_side, foe_side):
@@ -520,7 +532,7 @@ class Board:
             for cost in eff.summon_costs:
                 if len([u for u in my_side.board if u.alive]) >= 7:
                     break
-                unit = summon_random_minion(cost, self.cards)
+                unit = summon_random_minion(cost, self.cards, self.rng)
                 my_side.board.append(unit or Unit(
                     card_id="", name="召唤物", atk=max(1, cost),
                     hp=max(1, cost), attacks_left=0))
@@ -532,7 +544,7 @@ class Board:
                 if len([u for u in my_side.board if u.alive]) >= 7:
                     break
                 # 真实卡池按费用抽；抽不到（该费无随从）才回落身材占位
-                unit = summon_random_minion(eff.summon_cost, self.cards)
+                unit = summon_random_minion(eff.summon_cost, self.cards, self.rng)
                 my_side.board.append(unit or Unit(
                     card_id="", name="召唤物", atk=atk, hp=hp, attacks_left=0))
 

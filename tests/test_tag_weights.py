@@ -90,7 +90,10 @@ class TagWeightsTest(unittest.TestCase):
         self.assertNotEqual(p["群解"], clean["群解"])
 
     def test_class_style_fallback(self):
-        """没给对位形态时复用 mulligan.CLASS_STYLE 的职业兜底。"""
+        """没给对位形态时复用 hsai/tag_rules.py 里 CLASS_STYLE 的职业兜底
+
+        （mulligan.CLASS_STYLE 只是从 tag_rules 转出来的同一个对象）。
+        """
         s = Situation(opp_class="HUNTER", phase="mulligan")  # 猎人 = 快攻
         w = tag_weights(s)
         self.assertGreater(w["群解"], DEFAULT_TAG_WEIGHTS["群解"])

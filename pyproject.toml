@@ -29,8 +29,9 @@ include = ["hsai*"]
 
 # ------------------------------------------------------------------
 # 测试：用的是标准库 unittest，pytest 也能直接跑（pytest 会收集 unittest 类）
-# 慢的是 test_sim（自对弈真在打，约 50s）；日常只想跑快的：
-#   python -m unittest discover tests -p "test_[!s]*.py"
+# 慢的是界面层（每次 Overlay 要建六扇窗）；日常只想跑快的：
+#   python tests/run_tests.py --fast
+# 跳过的只有界面层（含 test_sim 在内的其余组照跑）
 # ------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
