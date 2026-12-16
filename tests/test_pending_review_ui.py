@@ -94,10 +94,8 @@ class PendingLineTest(unittest.TestCase):
 
         # 点按钮 = 复制 prompt，不自动开会话
         with mock.patch.object(self.ov.root, "clipboard_clear") as cleared, \
-             mock.patch.object(self.ov.root, "clipboard_append") as appended, \
-             mock.patch("hsai.dsh_bridge.launch") as launched:
+             mock.patch.object(self.ov.root, "clipboard_append") as appended:
             self.ov._copy_dsh_prompt(rows)
-        self.assertFalse(launched.called, "不该再自动新建 DSH 会话")
         self.assertTrue(cleared.called)
         self.assertIn("查无此牌", appended.call_args.args[0])
         self.assertIn("【任务】", appended.call_args.args[0])
@@ -195,6 +193,13 @@ class PendingLineTest(unittest.TestCase):
             self.assertTrue(model.effect_table().get("patterns"))
         finally:
             model._EFFECT_TABLE = old
+
+    def test_no_code_references_deleted_dsh_bridge(self) -> None:
+        # 自动开 DSH 会话的模块已删（按钮改成只复制工作单），防止它被重新引回 hsai/。
+        hsai_dir = Path(__file__).resolve().parent.parent / "hsai"
+        offenders = [p.name for p in sorted(hsai_dir.rglob("*.py"))
+                     if "dsh_bridge" in p.read_text(encoding="utf-8", errors="replace")]
+        self.assertEqual(offenders, [])
 
 
 class FinishGameWritesPendingTest(unittest.TestCase):

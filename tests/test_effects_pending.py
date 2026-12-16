@@ -1,4 +1,4 @@
-"""认不出的牌：攒成待补清单、能被命令行导出、能从复盘窗一键交给 DSH。
+"""认不出的牌：攒成待补清单、能被命令行导出、能从复盘窗把待补清单复制成工作单。
 
 设计约束来自 AGENTS.md：运行时不得自动改 data/effects.json。所以这条链路
 到「把清单和 prompt 准备好」为止，改规则仍由人确认。
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hsai import cards, dsh_bridge, effects_pending
+from hsai import cards, effects_pending
 
 
 def _card(cid: str, name: str, **kw) -> cards.Card:
@@ -202,79 +202,6 @@ class CliPendingTest(unittest.TestCase):
             rc = cli.main(["cards", "--pending"])
         self.assertEqual(rc, 0)
         self.assertIn("没有待补", out.getvalue())
-
-
-class DshBridgeTest(unittest.TestCase):
-    def test_missing_cli_is_reported_not_raised(self) -> None:
-        with mock.patch.object(dsh_bridge, "cli_path", return_value=None):
-            ok, msg = dsh_bridge.launch()
-        self.assertFalse(ok)
-        self.assertIn("dsh", msg)
-
-    def test_existing_server_just_opens_browser(self) -> None:
-        with mock.patch.object(dsh_bridge, "cli_path", return_value=Path("dsh")), \
-                mock.patch.object(dsh_bridge, "_port_free", return_value=False), \
-                mock.patch.object(dsh_bridge.webbrowser, "open") as opened:
-            ok, msg = dsh_bridge.launch(1234)
-        self.assertTrue(ok)
-        opened.assert_called_once()
-        self.assertIn("1234", msg)
-
-    def test_launch_with_prompt_writes_bridge_file(self) -> None:
-        tmp = Path(tempfile.mkdtemp(prefix="_test-bridge-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
-        request_file = tmp / "hsai-bridge-request.json"
-        with mock.patch.object(dsh_bridge, "REQUEST_FILE", request_file), \
-                mock.patch.object(dsh_bridge, "cli_path", return_value=Path("dsh")), \
-                mock.patch.object(dsh_bridge, "_port_free", return_value=False), \
-                mock.patch.object(dsh_bridge.webbrowser, "open"):
-            ok, msg = dsh_bridge.launch(1234, prompt="神秘法术待补", workspace_path=str(tmp))
-        self.assertTrue(ok)
-        self.assertTrue(request_file.exists())
-        data = json.loads(request_file.read_text(encoding="utf-8"))
-        self.assertEqual(data["prompt"], "神秘法术待补")
-        self.assertEqual(data["path"], str(tmp))
-        self.assertTrue(data["id"])
-        self.assertIn("已交给 DSH", msg)
-
-    def test_queue_request_failure_is_tolerated(self) -> None:
-        tmp = Path(tempfile.mkdtemp(prefix="_test-bridge-fail-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
-        blocker = tmp / "parent-is-a-file"
-        blocker.write_text("", encoding="utf-8")
-        with mock.patch.object(dsh_bridge, "REQUEST_FILE", blocker / "x" / "f.json"):
-            self.assertFalse(dsh_bridge.queue_request("x", "y"))
-
-    def test_open_when_ready_prefers_token_url_from_stdout(self) -> None:
-        class _Stdout:
-            def __iter__(self):
-                return iter(["dsh: loading plugins\n",
-                             "dsh web: http://127.0.0.1:5577/?token=abc123\n"])
-
-            def close(self) -> None:
-                pass
-
-        class _Proc:
-            stdout = _Stdout()
-
-        with mock.patch.object(dsh_bridge.webbrowser, "open") as opened:
-            dsh_bridge._open_when_ready(_Proc(), "http://127.0.0.1:5577/")
-        opened.assert_called_once_with("http://127.0.0.1:5577/?token=abc123")
-
-    def test_open_when_ready_falls_back_to_plain_url(self) -> None:
-        class _Stdout:
-            def __iter__(self):
-                return iter(["dsh: loading plugins\n"])
-
-            def close(self) -> None:
-                pass
-
-        class _Proc:
-            stdout = _Stdout()
-
-        with mock.patch.object(dsh_bridge.webbrowser, "open") as opened:
-            dsh_bridge._open_when_ready(_Proc(), "http://127.0.0.1:5577/")
-        opened.assert_called_once_with("http://127.0.0.1:5577/")
 
 
 if __name__ == "__main__":

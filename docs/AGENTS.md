@@ -32,7 +32,8 @@ python -m hsai replay <日志>    # 离线解析，输出快照 JSON
 **跑全量前先问用户**。相关测试全绿仍是改完的验收条件（根 AGENTS.md 死规则 3，以本条为准）。
 
 沙箱三件套：解释器用 DSH 自带那个（PATH 里的 `python` 是 3.8，跑不了 `dataclass(slots=True)`）、
-`PYTHONIOENCODING=utf-8`、`TMP` 指到工作区内的 `data\.tmp-test`。
+`PYTHONIOENCODING=utf-8`、`TMP` 指到工作区内的 `data\.tmp-test`
+（`tests\run_tests.py` 会照这个口径自己补上并建目录，手动设可省）。
 改哪层跑哪组：`python tests\run_tests.py --group engine|state|data|learn|cli|ui`。
 
 ## 代码地图
@@ -69,7 +70,7 @@ python -m hsai replay <日志>    # 离线解析，输出快照 JSON
 5. 中文注释与界面文案，与现有风格一致（短句、说「为什么」不说「做了什么」）。
 6. 不可控的东西降级处理：读不到就显示「未知」，不要猜一个数字。
 
-本仓库额外的硬约束（尚未并入上面 6 条）见 [CONVENTIONS.md](CONVENTIONS.md)（当前为空）。
+本仓库额外的硬约束（尚未并入上面 6 条）见 [CONVENTIONS.md](CONVENTIONS.md)。
 
 ## 坑（都是真踩过的）
 

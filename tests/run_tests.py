@@ -49,6 +49,14 @@ import tempfile  # noqa: E402
 
 tempfile._os.mkdir = _mkdir_open
 
+# tempfile.gettempdir() 会跳过不存在的候选目录、最后回退到 os.getcwd()，临时目录就落进仓库根；
+# 先把 TMP/TEMP 指的目录真建出来，再清掉 tempfile 可能已缓存的旧回退值。
+_TMP = (os.environ.get("TMP") or os.environ.get("TEMP")
+        or os.path.join(ROOT, "data", ".tmp-test"))
+os.makedirs(_TMP, exist_ok=True)
+os.environ["TMP"] = os.environ["TEMP"] = _TMP
+tempfile.tempdir = None
+
 TESTS_DIR = os.path.join(ROOT, "tests")
 
 # 组名 -> 该组关心的 hsai 子模块前缀。前缀按「模块名等于它或以它加下划线开头」匹配，
