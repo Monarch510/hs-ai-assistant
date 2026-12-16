@@ -259,6 +259,8 @@ class Board:
                 self.note(f"{unit.name} 的亡语对敌方英雄造成 {eff.damage} 点")
         if (eff.summon_atk or eff.summon_hp) and eff.summon_self and not eff.summon_opp:
             for _ in range(max(1, eff.summon_count)):
+                if len([u for u in side.board if u.alive]) >= 7:
+                    break
                 side.board.append(Unit(
                     card_id="", name="亡语召唤物",
                     atk=max(0, eff.summon_atk), hp=max(1, eff.summon_hp),
@@ -355,6 +357,8 @@ class Board:
         if eff.steal:
             for u in list(foe_side.board):
                 if u.alive:
+                    if len([v for v in my_side.board if v.alive]) >= 7:
+                        break
                     foe_side.board.remove(u)
                     u.attacks_left = 0
                     my_side.board.append(u)

@@ -657,6 +657,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
         self._mull_seen_in_mulligan = False  # 新局重新判断有没有留牌阶段
         self._mull_boxes_used = 0
         self._pending_notice = ""            # 上局的「已复制」提示别带到新局
+        self._pending_notice_key = None
 
     def _update(self, st: GameState) -> None:
         # 新局判定：日志 watcher 每局重建 GameState，回放循环也会换对象；

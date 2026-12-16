@@ -54,8 +54,8 @@ def pick_key_cards(deck: dict[str, int], cards: CardDB, *,
 
     排序规则见 `key_card_rank`：稀有度优先，同稀有度比出牌率。
 
-    presence 不给时按张数推（满编 2 张 = 1.0）。聚类那边有真实出牌率，直接用
-    真实值 —— 张数是从出牌率反推的，比它粗。
+    presence 不给时按张数推（满编 2 张 = 1.0）。调用方给了真实出牌率就用它，比按
+    张数推准 —— 张数是从出牌率反推的粗值。
     """
     ranked = []
     for cid, count in deck.items():
@@ -99,8 +99,3 @@ def _name_archetype(cls: str, keys: list[str], cards: CardDB, used: set[str]) ->
     while f"{base}#{i}" in used:
         i += 1
     return f"{base}#{i}"
-
-def _jaccard(a: set[str], b: set[str]) -> float:
-    if not a or not b:
-        return 0.0
-    return len(a & b) / len(a | b)

@@ -17,10 +17,10 @@
 |---|---|---|
 | `model.py` | 局面模型 + 卡牌效果解释 | `model_effects` / `model_units` / `model_eval` / `card_score` |
 | `policy.py` | 动作枚举、评分、斩杀、抢血、发现/抉择 | `policy_consts` / `policy_threat` / `policy_actions` / `policy_lethal` / `policy_race` / `policy_choice` / `policy_plan` |
-| `state.py` | 事件 → 对局状态 | `state_types`（`board_from_state` 本体仍留在 `advisor.py`） |
-| `advisor.py` | 组装快照 | `advisor_config` / `advisor_board_helpers` |
+| `state.py` | 事件 → 对局状态 | `state_types` |
+| `advisor.py` | 组装快照 | `advisor_config` / `advisor_board_helpers`（`board_from_state` 本体仍留在门面） |
 | `ui.py` | 悬浮窗 | `ui_theme` / `ui_text` / `ui_state` / `ui_ai` / `ui_review` / `ui_widgets` / `ui_render` |
-| `meta.py` | 卡组原型库（一个原型一个文件） | `meta_types` / `meta_naming` / `meta_cluster`（**例外**：`meta_box` 不由门面 re-export，`cli_meta.py` 直接 import 它） |
+| `meta.py` | 卡组原型库（一个原型一个文件） | `meta_types` / `meta_naming` / `meta_import`（现在只做外部卡组表导入，聚类链路已删；**例外**：`meta_box` 不由门面 re-export，`cli_meta.py` 直接 import 它） |
 | `learn.py` | 权重自对弈优化 | `learn_weights` / `learn_optimize` |
 | `infer.py` | 对手卡组预判 | `infer_types`（`DeckPredictor` 本体留在门面） |
 | `cli.py` | 命令行入口 | `cli_boot` + `cli_*` 各命令（`main` 的 argparse 装配留在门面） |

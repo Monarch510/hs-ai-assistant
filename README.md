@@ -50,9 +50,9 @@ Power.log ──► logwatch ──► powerlog ──► state ──┐
 | 判断 | `infer` / `mulligan` / `policy` / `model` | 卡组预判 / 留牌打分 / 动作枚举与斩杀检测 / 共享局面模型 |
 | 输出 | `advisor` | 组装快照，是窗口**唯一数据源**；缺数据降级而不是报错 |
 | 旁路 | `ai` / `effects_ai` | 局末复盘；效果规则的验证器（不写盘、运行时零调用） |
-| 学习 | `learn*` / `sim` / `meta*` | 记录对局、聚类原型、自对弈优化权重 |
+| 学习 | `learn*` / `sim` / `meta*` | 记录对局、自对弈优化权重 |
 
-`model.py` / `policy.py` / `state.py` / `advisor.py` / `ui.py` 等已拆成**门面 + 同名前缀子模块**：
+`model.py` / `policy.py` / `state.py` / `advisor.py` / `ui.py` / `meta.py` / `learn.py` / `infer.py` / `cli.py` 已拆成**门面 + 同名前缀子模块**：
 门面原样 re-export，import 面不变。改实现去子模块，别在门面里加。可写模块全局必须留在门面，
 子模块在函数内部 `from . import <门面>` 回查，不能 import 时拷值。
 

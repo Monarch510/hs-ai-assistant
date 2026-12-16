@@ -14,6 +14,7 @@ from tkinter import TclError
 from unittest import mock
 
 from hsai import cards, effects_pending
+from hsai.state import GameState
 
 from tests._ui_support import prepare
 
@@ -150,6 +151,26 @@ class PendingLineTest(unittest.TestCase):
             encoding="utf-8")
         self.ov._render_last_review()
         self.assertFalse(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+
+    def test_new_game_clears_stale_copy_notice(self) -> None:
+        """两局待补清单相同时指纹一样，第二局首次绘制不能带上一局的「已复制…」。"""
+        rows = self._unparseable_card()
+        self.ov._render_last_review()
+        with mock.patch.object(self.ov.root, "clipboard_clear"), \
+             mock.patch.object(self.ov.root, "clipboard_append"):
+            self.ov._copy_dsh_prompt(rows)
+        self.assertTrue(any("Ctrl+V" in t for t in _texts(self.ov.body)), _texts(self.ov.body))
+
+        # 换局：清单不变 → 指纹不变，只能靠每局重置把提示清掉
+        snap = {"phase": "idle", "turn": 1, "actions": []}
+        with mock.patch.object(self.ov.advisor, "snapshot", return_value=snap), \
+             mock.patch.object(self.ov, "_sync_bar"), \
+             mock.patch.object(self.ov, "_render_collapsed"):
+            self.ov._update(GameState(self.db))
+        self.ov._last_review = {"result": "win", "turns": 5, "findings": [], "issues": []}
+        self.ov._render_last_review()
+        self.assertFalse(any("Ctrl+V" in t for t in _texts(self.ov.body)),
+                         "第二局首次绘制不该显示上一局的复制提示")
 
     def test_review_material_alone_still_shows_button(self) -> None:
         """没有待补牌，但有一局复盘 → 仍能去 DSH 让它写复盘。"""

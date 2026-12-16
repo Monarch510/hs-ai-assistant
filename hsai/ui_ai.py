@@ -234,7 +234,7 @@ class AiWorkers:
             self._log(f"案例入库失败: {exc}")
 
     def _log_advice(self, snap: dict[str, Any]) -> None:
-            """把每一条给出去的建记录到 data/advice_log.jsonl，方便事后对账。
+            """把每一条给出去的建议记录到 data/advice_log.jsonl，方便事后对账。
 
             只在我们回合、且有建议时记，避免刷屏。
             """

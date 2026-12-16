@@ -27,7 +27,7 @@ from typing import Any, Iterable
 from .cards import CardDB
 from .paths import META_DIR
 
-# 门面：数据类 / 命名 / 聚类拆到 meta_* 子模块，显式 re-export 维持原有 import 面。
+# 门面：数据类 / 命名 / 外部卡组表导入拆到 meta_* 子模块，显式 re-export 维持原有 import 面。
 # MetaDB 与 _load_dir 和它紧密耦合，物理留在门面里。
 from .meta_types import (
     DECK_MAX_CARDS, Archetype,
@@ -35,9 +35,9 @@ from .meta_types import (
 )
 from .meta_naming import (
     RARITY_RANK, _copy_ratio, key_card_rank, pick_key_cards, content_id,
-    _name_archetype, _jaccard,
+    _name_archetype,
 )
-from .meta_cluster import import_archetypes
+from .meta_import import import_archetypes
 
 class MetaDB:
     def __init__(self, archetypes: Iterable[Archetype],
@@ -122,8 +122,8 @@ class MetaDB:
 
     @classmethod
     def load(cls, cards: CardDB, path: Path = META_DIR) -> MetaDB:
-        # 老单文件的路径由目录推出来（`foo/meta` -> `foo/meta.json`），默认路径下
-        # 就是 paths.META_JSON；写成推导式是为了让自定义路径也走同一套分流。
+        # 老单文件的路径由目录推出来（`foo/meta` -> `foo/meta.json`），好让自定义
+        # 路径也走同一套分流。
         legacy = path.with_suffix(".json")
         if path.is_dir():
             db = cls(_load_dir(path), cards)

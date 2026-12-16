@@ -186,6 +186,36 @@ class BoardCapTest(unittest.TestCase):
         self.assertEqual(after.sides[0].mana, 10, "满场不出牌就不该扣费")
         self.assertEqual(len(after.sides[0].hand), 1, "牌也不该消失")
 
+    def test_deathrattle_summons_stop_at_board_cap(self) -> None:
+        """亡语召唤也要查上限：尸体先移除，场上 6 个时召 2 个不能到 8。"""
+        dr = Card(id="T_DR_TWO", name="亡语双召", cost=1, type="MINION",
+                  text="亡语：召唤两个1/1的随从")
+        db = CardDB([dr])
+        me = SideState(hero_hp=30, mana=10, max_mana=10)
+        for i in range(6):
+            me.board.append(Unit("", f"占位{i}", 1, 1))
+        doomed = Unit("T_DR_TWO", dr.name, 1, 1)
+        me.board.append(doomed)
+        board = Board([me, SideState(hero_hp=30)], 9, 0, cards=db)
+        board.damage_unit(me, doomed, 99)
+        self.assertEqual(len(self._alive(board)), 7, "6 个占位 + 1 个召唤物就到顶")
+
+    def test_steal_stops_at_board_cap(self) -> None:
+        """夺取控制权查的是目的地（我方）场面：满场塞不进来，也不能白扣对面一个。"""
+        card = Card(id="T_STEAL", name="夺心者", cost=1, type="MINION",
+                    text="夺取一个敌方随从的控制权")
+        db = CardDB([card])
+        me = SideState(hero_hp=30, mana=10, max_mana=10)
+        for i in range(7):
+            me.board.append(Unit("", f"占位{i}", 1, 1))
+        foe = SideState(hero_hp=30)
+        prey = Unit("", "对面临阵", 1, 1)
+        foe.board.append(prey)
+        board = Board([me, foe], 9, 0, cards=db)
+        board.apply_effect(parse_effect(card), me, None)
+        self.assertEqual(len(self._alive(board)), 7)
+        self.assertIn(prey, foe.board, "满场时夺取不成立，对面随从要留下")
+
 
 if __name__ == "__main__":
     unittest.main()

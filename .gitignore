@@ -10,6 +10,16 @@ data/*
 
 # 沙箱里跑测试：TMP 指到工作区根目录会留下这些目录，别让它们进提交
 .tmp*/
+# 测试在仓库根留下的临时目录（TMP 没指到 data\ 下时会冒出来）
+hsai-r12-ui-*/
+hsai-ui-test-*/
+hsai_audit_startup_*/
+hsai_hs_*/
+hsai_inst_*/
+hsai_logs_*/
+hsai_empty_*/
+hsai_noexe_*/
+hsai_pending_*/
 
 # 宿主输入法往 cwd 丢的日志，与本项目无关
 /debug.log

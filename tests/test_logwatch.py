@@ -97,6 +97,17 @@ class SetupLogConfigTest(unittest.TestCase):
         self.assertIn("[Power]", target.read_text(encoding="utf-8"))
         self.assertTrue(any("备份" in msg for _, msg in results))
 
+    def test_empty_backup_is_rewritten(self) -> None:
+        """空 .bak 等于没备份（上次可能写坏了）：再覆盖时必须重写它。"""
+        target = self.tmp / "log.config"
+        old = "[Other]\nLogLevel=2\n"
+        target.write_text(old, encoding="utf-8")
+        backup = self.tmp / "log.config.bak"
+        backup.write_text("", encoding="utf-8")
+        self._setup()
+        self.assertEqual(backup.read_text(encoding="utf-8"), old)
+        self.assertEqual(target.read_text(encoding="utf-8"), logwatch.LOG_CONFIG_BODY)
+
     def test_dry_run_writes_nothing(self) -> None:
         self._setup(dry_run=True)
         self.assertFalse((self.tmp / "log.config").exists())

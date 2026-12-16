@@ -43,8 +43,6 @@ CARD_TAGS_PENDING_JSONL = DATA_DIR / "card_tags_pending.jsonl"
 # 单个 meta.json 要改一个原型就得重写整份文件，也没法手工增删一套牌。
 META_DIR = DATA_DIR / "meta"
 META_BACKUP_DIR = DATA_DIR / "meta_backup"
-# 老格式（单文件）。只在迁移时读一次，之后改名留档。
-META_JSON = DATA_DIR / "meta.json"
 # 卡组一文件一卡组：mine_ = 手录，log_ = Decks.log 同步
 DECKS_DIR = DATA_DIR / "decks"
 # 老的单文件卡组，只在 load_all / migrate_legacy 里读一次，之后改名留档

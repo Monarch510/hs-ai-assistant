@@ -196,7 +196,8 @@ def setup_log_config(extra_roots: Iterable[Path] = (), *, dry_run: bool = False,
                     continue
                 if not dry_run:
                     backup = root / "log.config.bak"
-                    if not backup.exists():
+                    # 空 .bak 等于没备份（可能是上次写坏留下的），别拿它冒充原件
+                    if not backup.exists() or backup.stat().st_size == 0:
                         _write_atomic(backup, existing)
                 if not dry_run:
                     _write_atomic(target, LOG_CONFIG_BODY)

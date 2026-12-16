@@ -13,7 +13,7 @@ from typing import Any
 from .cards import CLASS_CN, CardDB
 
 # 一副合法卡组最多 40 张（雷诺/40 张模式）。超过这个数的原型不是「一套牌」，
-# 多半是两套牌被聚类合并了，或者把衍生物当成了卡组牌 —— 这种模板会靠
+# 多半是两套牌被合并成了一张模板，或者把衍生物当成了卡组牌 —— 这种模板会靠
 # 「牌多所以解释得多」赢下覆盖率比较，不该参与判断。
 DECK_MAX_CARDS = 40
 
@@ -44,7 +44,7 @@ class Archetype:
 
     @property
     def base_prior(self) -> float:
-        """校准的起点：导入/聚类时给的原始先验。"""
+        """导入卡组表时给的原始先验。"""
         return self.prior if self.prior_base is None else self.prior_base
 
     def total(self) -> int:
@@ -154,7 +154,7 @@ def _archetype_from_dict(d: dict[str, Any]) -> Archetype | None:
         source=d.get("source") or "file",
         note=d.get("note") or "",
         unexpected=float(unexpected),
-        # 老文件没有这个字段 —— 留 None，校准时会退化用当前 prior 当起点
+        # 老文件没有这个字段 —— 留 None，base_prior 会退化成当前 prior
         prior_base=float(base) if base is not None else None,
         share=float(share) if share is not None else None,
     )
