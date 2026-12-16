@@ -20,9 +20,13 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False) and getattr(sys, "executable", ""):
+    ROOT = Path(sys.executable).resolve().parent
+else:
+    ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 
 def cards_cache(locale: str = "zhCN") -> Path:

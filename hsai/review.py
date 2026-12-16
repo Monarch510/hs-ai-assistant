@@ -36,7 +36,9 @@ class TurnRecord:
     playable: int = 0
     hand: int = 0
     our_hp: int = 30
+    our_armor: int = 0  # 护甲单独记，复盘里血/甲要分开看
     opp_hp: int = 30
+    opp_armor: int = 0
     advice: str = ""
     killed: bool = False
     actions: list[str] = field(default_factory=list)        # 我方本回合实际动作
@@ -225,16 +227,23 @@ def _nm(x: dict[str, Any]) -> str:
 
 
 def _hp_curve(details: list[dict[str, Any]]) -> str:
+    def point(t: dict[str, Any]) -> str:
+        oa, pa = int(t.get("our_armor") or 0), int(t.get("opp_armor") or 0)
+        # 旧记录没有护甲字段，仍按血/血格式输出
+        if "our_armor" not in t and "opp_armor" not in t:
+            return f"{t.get('our_hp')}/{t.get('opp_hp')}"
+        return f"{t.get('our_hp')}+{oa}/{t.get('opp_hp')}+{pa}"
+
     pts: list[str] = []
     last = -99
     for t in details:
         turn = int(t.get("turn") or 0)
         if turn - last >= 2:
-            pts.append(f"T{turn} {t.get('our_hp')}/{t.get('opp_hp')}")
+            pts.append(f"T{turn} {point(t)}")
             last = turn
     if details and int(details[-1].get("turn") or 0) != last:
         t = details[-1]
-        pts.append(f"T{t.get('turn')} {t.get('our_hp')}/{t.get('opp_hp')}")
+        pts.append(f"T{t.get('turn')} {point(t)}")
     return " · ".join(pts)
 
 

@@ -271,7 +271,9 @@ class AdvisorAdviceMixin:
                 playable=advisor._count_playable(ours.hand, ours.mana, self.cards),
                 hand=ours.hand_count,
                 our_hp=ours.health,
+                our_armor=ours.armor,
                 opp_hp=opp.health,
+                opp_armor=opp.armor,
                 advice=road,
                 **extras,
             )
@@ -280,7 +282,9 @@ class AdvisorAdviceMixin:
             self._turn_rec.mana_left = ours.mana
             self._turn_rec.playable = advisor._count_playable(ours.hand, ours.mana, self.cards)
             self._turn_rec.hand = ours.hand_count
+            self._turn_rec.our_armor = ours.armor
             self._turn_rec.opp_hp = opp.health
+            self._turn_rec.opp_armor = opp.armor
             self._turn_rec.killed = self._turn_rec.killed or opp.health <= 0
             extras = advisor._turn_extras(st, advice)
             # 「这回合的建议」取回合开始那一帧；回合内每帧都重算，打完之后只剩
