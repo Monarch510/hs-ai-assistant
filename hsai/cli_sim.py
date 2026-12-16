@@ -30,7 +30,7 @@ def cmd_sim(args: argparse.Namespace) -> int:
         print("\n".join(out.log))
         print(f"\n结果：{'A 胜' if out.winner == 0 else 'B 胜' if out.winner == 1 else '平/超时'}，{out.turns} 回合")
         return 0
-    result = sim.match(a, b, db, games=args.games, seed=args.seed)
+    result = sim.match(a, b, db, games=args.games, seed=args.seed, max_turns=args.max_turns)
     print(f"{a.name} vs {b.name}：{result['games']} 局")
     print(f"  A {result['wins'][0]} 胜 / B {result['wins'][1]} 胜 / 平 {result['draws']}")
     print(f"  A 胜率 {result['winrate_a']:.1%}")

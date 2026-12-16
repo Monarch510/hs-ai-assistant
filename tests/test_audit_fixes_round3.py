@@ -74,13 +74,6 @@ class _OverlayCase(unittest.TestCase):
         log_patch.start()
         self.addCleanup(log_patch.stop)
 
-        tmp = tempfile.TemporaryDirectory(prefix="hsai-r3-ui-")
-        self.addCleanup(tmp.cleanup)
-        adv_log = mock.patch.object(ui_mod, "ADVICE_LOG_JSONL",
-                                    Path(tmp.name) / "advice_log.jsonl")
-        adv_log.start()
-        self.addCleanup(adv_log.stop)
-
         ready = mock.patch.object(ai_mod, "is_ready", return_value=False)
         ready.start()
         self.addCleanup(ready.stop)
@@ -185,7 +178,6 @@ class WindowStateGuardTest(unittest.TestCase):
 
         patches = [
             mock.patch.object(ui_mod.logutil, "log"),
-            mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", Path(tmp.name) / "advice.jsonl"),
             mock.patch.object(ui_mod, "STATE_PATH", path),
             mock.patch.object(ai_mod, "is_ready", return_value=False),
         ]
@@ -267,13 +259,6 @@ class _OverlayTestCase(unittest.TestCase):
         log_patch = mock.patch.object(ui_mod.logutil, "log")
         log_patch.start()
         self.addCleanup(log_patch.stop)
-
-        tmp = tempfile.TemporaryDirectory(prefix="hsai-audit-ui-")
-        self.addCleanup(tmp.cleanup)
-        self._advice_log = Path(tmp.name) / "advice_log.jsonl"
-        log_path = mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", self._advice_log)
-        log_path.start()
-        self.addCleanup(log_path.stop)
 
         ready = mock.patch.object(ai_mod, "is_ready", return_value=False)
         ready.start()

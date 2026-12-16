@@ -33,7 +33,7 @@
 
 ## 2. 三条拆模块不变量（破了不报错，只是行为悄悄不对）
 
-1. **可写模块全局必须留在门面**：`model._EFFECT_TABLE` / `effect_table()` / `_DB` / `set_card_db()`、`state._EFFECT_CACHE`、`advisor._PASSIVE_RULE`，以及 `ui` 上的 `STATE_PATH` / `LAST_REVIEW_JSON`（`tests/_ui_support.py` 赋值）与 `ADVICE_LOG_JSONL`（测试 `mock.patch` 改道）。子模块读它们要在函数内部 `from . import <门面>` 回查，**不能 import 时拷值**。
+1. **可写模块全局必须留在门面**：`model._EFFECT_TABLE` / `effect_table()` / `_DB` / `set_card_db()`、`state._EFFECT_CACHE`、`advisor._PASSIVE_RULE`，以及 `ui` 上的 `STATE_PATH` / `LAST_REVIEW_JSON`（`tests/_ui_support.py` 赋值）。子模块读它们要在函数内部 `from . import <门面>` 回查，**不能 import 时拷值**。
 2. **门面要 re-export，不能在门面里再定义一份**：`tests/test_audit_fixes_engine.py` 的 `UiFacadeSingleSourceTest` 用 `is` 断言 `ui._load_state is ui_state._load_state`（`ui.hud_row` 同理），门面里重复实现同名函数就红。原先两条源码切片 / 计数断言（`test_advisor_board.py` 的 `src.index("def board_from_state")`、`test_state_reset.py` 数 `elif kind == "block_start"`）已在第 5b 批换成行为断言，`board_from_state` 的位置不再由测试钉住，但源码里仍物理留在 `advisor.py`。
 3. **依赖方向单向**：`model → {state, policy} → advisor`；policy 内部 `consts/threat → actions → lethal/race → choice → plan`。**别反向 import 门面**。
 

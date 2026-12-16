@@ -234,7 +234,7 @@ class Renderer:
     def _render(self, snap: dict[str, Any]) -> None:
         self._cur_turn = int(snap.get("turn") or 0)
 
-        # 局面一变：作废旧建议，并把这条建议记进 advice_log.jsonl
+        # 局面一变：作废旧建议
         sig = (
             snap.get("turn"),
             snap.get("end_turn_seq"),
@@ -245,7 +245,6 @@ class Renderer:
         )
         if sig != getattr(self, "_advice_sig", None):
             self._advice_sig = sig
-            self._log_advice(snap)
             self._ai_pick = None
             self._pick_gap = 0.0
             self._ai_route = None

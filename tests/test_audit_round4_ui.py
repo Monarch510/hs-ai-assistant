@@ -53,7 +53,6 @@ class _OverlayCase(unittest.TestCase):
             mock.patch.object(ui_mod, "STATE_PATH", self.root / "window.json"),
             mock.patch.object(ui_mod, "DATA_DIR", self.root),
             mock.patch.object(ui_mod, "LAST_REVIEW_JSON", self.root / "last_review.json"),
-            mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", self.root / "advice.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ai_mod, "is_ready", return_value=False),
         ]
@@ -336,7 +335,6 @@ class WindowRangeTest(unittest.TestCase):
         patches = [
             mock.patch.object(ui_mod, "STATE_PATH", self.path),
             mock.patch.object(ui_mod, "DATA_DIR", self.root),
-            mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", self.root / "advice.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ai_mod, "is_ready", return_value=False),
         ]
@@ -378,7 +376,7 @@ class WindowRangeTest(unittest.TestCase):
         self.assertEqual(ui_state_mod._as_int(99, 10, 8, 14), 14)
 
 
-# ⑪ U9：_save_state / advice_log 截断都走原子写；写失败要留日志
+# ⑪ U9：_save_state 走原子写；写失败要留日志
 class AtomicWriteTest(unittest.TestCase):
     def test_save_state_atomic_and_logs_failure(self) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="hsai-r4-save-")
@@ -398,30 +396,6 @@ class AtomicWriteTest(unittest.TestCase):
                 mock.patch.object(ui_mod.logutil, "log") as log:
             ui_state_mod._save_state({"x": 2})
         self.assertTrue(log.called, "写失败不能静默")
-
-    def test_advice_log_truncation_is_atomic(self) -> None:
-        tmp = tempfile.TemporaryDirectory(prefix="hsai-r4-advice-")
-        self.addCleanup(tmp.cleanup)
-        path = Path(tmp.name) / "advice.jsonl"
-        path.write_text("\n".join(json.dumps({"turn": i}) for i in range(400)) + "\n",
-                        encoding="utf-8")
-        patches = [
-            mock.patch.object(ui_mod, "STATE_PATH", Path(tmp.name) / "window.json"),
-            mock.patch.object(ui_mod, "DATA_DIR", Path(tmp.name)),
-            mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", path),
-            mock.patch.object(ui_mod.logutil, "log"),
-            mock.patch.object(ai_mod, "is_ready", return_value=False),
-        ]
-        for p in patches:
-            p.start()
-        self.addCleanup(lambda: [q.stop() for q in patches])
-        ov = Overlay(cards.CardDB([]), demo=True)
-        ov._tick = lambda: None
-        self.addCleanup(lambda: ov.quit())
-        snap = _snap(turn=401, advice={"lines": [{"title": "打脸", "reason": "能斩"}]})
-        ov._log_advice(snap)
-        self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 400)
-        self.assertFalse(path.with_suffix(".jsonl.tmp").exists())
 
 
 # ⑫ U10：坏数据别把字面 None / "?" 摆上面板

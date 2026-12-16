@@ -43,7 +43,6 @@ class ReviewDisplayTest(unittest.TestCase):
         patches = [
             mock.patch.object(ui_mod, "STATE_PATH", root / "window.json"),
             mock.patch.object(ui_mod, "LAST_REVIEW_JSON", self.review_path),
-            mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", root / "advice.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ui_mod.ai_mod, "is_ready", return_value=False),
         ]

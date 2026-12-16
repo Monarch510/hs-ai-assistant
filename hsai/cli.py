@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--games", type=int, default=10)
     sp.add_argument("--seed", type=int, default=1)
     sp.add_argument("--trace", action="store_true")
-    sp.add_argument("--max-turns", type=int, default=40, help="回合上限，仅 --trace 生效")
+    sp.add_argument("--max-turns", type=int, default=40, help="单局回合上限，统计与 --trace 都生效")
     sp.set_defaults(func=cmd_sim)
 
     ln = sub.add_parser("learn", help="自对弈 + 权重优化")

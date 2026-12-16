@@ -8,11 +8,7 @@
 
 from __future__ import annotations
 
-import json
-import os
-
 import threading
-from datetime import datetime
 from typing import Any
 
 from .advisor import board_from_state
@@ -232,41 +228,6 @@ class AiWorkers:
             self._case_buf = []
         except Exception as exc:
             self._log(f"案例入库失败: {exc}")
-
-    def _log_advice(self, snap: dict[str, Any]) -> None:
-            """把每一条给出去的建议记录到 data/advice_log.jsonl，方便事后对账。
-
-            只在我们回合、且有建议时记，避免刷屏。
-            """
-            try:
-                lines = (snap.get("advice") or {}).get("lines") or []
-                if not lines:
-                    return
-                our = snap.get("our") or {}
-                opp = snap.get("opp") or {}
-                rec = {
-                    "ts": datetime.now().strftime("%H:%M:%S"),
-                    "turn": snap.get("turn"),
-                    "mana": our.get("mana"),
-                    "hand": [f"{c.get('name')}({c.get('cost')})" for c in (our.get("hand") or [])],
-                    "board": [f"{m.get('name')} {m.get('atk')}/{m.get('health')}" for m in (our.get("board") or [])],
-                    "foe_board": [f"{m.get('name')} {m.get('atk')}/{m.get('health')}" for m in (opp.get("board") or [])],
-                    "advice": [l.get("title") for l in lines],
-                    "reason": [l.get("reason") for l in lines],
-                }
-                # 路径会被测试在 ui 模块上改道，运行时回查
-                from . import ui as _ui
-                path = _ui.ADVICE_LOG_JSONL
-                with open(path, "a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-                rows = path.read_text(encoding="utf-8").splitlines()
-                if len(rows) > 400:
-                    # 截断也是覆盖写：先写临时文件再替换，中途崩了不留半截 jsonl
-                    tmp = path.with_suffix(path.suffix + ".tmp")
-                    tmp.write_text("\n".join(rows[-400:]) + "\n", encoding="utf-8")
-                    os.replace(tmp, path)
-            except Exception as exc:
-                self._log(f"advice log failed: {exc}")
 
     def _drain_ai_results(self) -> None:
         """把工作线程算好的结果搬到界面上（只在主线程做）。"""

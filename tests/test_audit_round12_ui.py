@@ -60,7 +60,6 @@ class _OverlayCase(unittest.TestCase):
             mock.patch.object(ui_mod, "STATE_PATH", self.root / "window.json"),
             mock.patch.object(ui_mod, "DATA_DIR", self.root),
             mock.patch.object(ui_mod, "LAST_REVIEW_JSON", self.root / "last_review.json"),
-            mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", self.root / "advice.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ai_mod, "is_ready", return_value=False),
         ]
@@ -127,7 +126,7 @@ class SignatureCompletenessTest(_OverlayCase):
                 self.assertTrue(self._changed(fn), f"{fn.__name__} 变化要触发重绘")
 
     def test_signature_ignores_unrendered_noise(self) -> None:
-        # end_turn_seq / review / mana 只在 advice_log 与 AI prompt 里用，不直接渲染
+        # end_turn_seq / review / mana 只在 AI prompt 里用，不直接渲染
         def end_seq(s):
             s["end_turn_seq"] = 99
         def review(s):

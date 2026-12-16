@@ -43,7 +43,6 @@ class PendingLineTest(unittest.TestCase):
             mock.patch.object(ui_mod, "STATE_PATH", root / "window.json"),
             mock.patch.object(ui_mod, "LAST_REVIEW_JSON", root / "last_review.json"),
             mock.patch.object(ui_mod, "EFFECTS_PENDING_JSONL", self.pending),
-            mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", root / "adv.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ui_mod.ai_mod, "is_ready", return_value=False),
         ]

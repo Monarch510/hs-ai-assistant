@@ -13,7 +13,6 @@ from __future__ import annotations
 import types
 
 import copy
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -45,13 +44,6 @@ class RenderSmokeTest(unittest.TestCase):
         self.ov = Overlay(self.db, demo=True)
         self.ov._tick = lambda: None          # 别让它自己定时跑
         self.snap = self.ov.advisor.snapshot(self.state)
-        # 带建议行的快照会让 _render 记一条 advice_log，改道到临时目录别碰 data/
-        tmp = tempfile.TemporaryDirectory(prefix="hsai-advice-log-")
-        self.addCleanup(tmp.cleanup)
-        patcher = mock.patch.object(ui_mod, "ADVICE_LOG_JSONL",
-                                    Path(tmp.name) / "advice_log.jsonl")
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
         try:

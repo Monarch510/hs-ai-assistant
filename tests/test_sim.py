@@ -114,6 +114,37 @@ class SimTest(unittest.TestCase):
         self.assertEqual(res["games"], 4)
         self.assertAlmostEqual(res["winrate_a"] + res["winrate_b"], 1.0, places=6)
 
+    def test_match_passes_max_turns_to_run_game(self) -> None:
+        """match() 要把 max_turns 透传给 run_game；修复前它落到 run_game 默认的 50。"""
+        with mock.patch.object(engine, "run_game",
+                               return_value=engine.GameOutcome(0, 1, [], (30, 0))) as m:
+            sim.match(self.meta.get("mage_节奏法"), self.meta.get("warrior_节奏战"),
+                      self.db, games=1, seed=0, max_turns=2)
+        self.assertEqual(m.call_args.kwargs.get("max_turns"), 2)
+
+
+class SimCliTest(unittest.TestCase):
+    """cmd_sim 的参数透传：统计模式（不带 --trace）也要吃到 --max-turns。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.db = cards_mod.load()
+        cls.meta = _fixture_meta(cls.db)
+
+    def test_cmd_sim_passes_max_turns_to_match(self) -> None:
+        from argparse import Namespace
+
+        from hsai import cli_sim
+
+        args = Namespace(a="mage_节奏法", b="warrior_节奏战", games=1, seed=0,
+                         trace=False, max_turns=2)
+        result = {"games": 1, "wins": [0, 0], "draws": 0, "winrate_a": 0.0}
+        with mock.patch.object(cli_sim, "_db", return_value=self.db), \
+             mock.patch.object(MetaDB, "load", return_value=self.meta), \
+             mock.patch.object(cli_sim.sim, "match", return_value=result) as m:
+            cli_sim.cmd_sim(args)
+        self.assertEqual(m.call_args.kwargs.get("max_turns"), 2)
+
 
 def _can_attack_face(board: Board, side_idx: int, unit: Unit) -> bool:
     """legal_actions 里有没有「这个随从打脸」这一条。"""

@@ -10,7 +10,6 @@ TURN / CURRENT_PLAYER 切换早到，界面据此先撤掉上一回合的建议�
 
 from __future__ import annotations
 
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -153,14 +152,6 @@ class EndTurnUiTest(unittest.TestCase):
         log_patch = mock.patch.object(ui_mod.logutil, "log")
         log_patch.start()
         self.addCleanup(log_patch.stop)
-
-        # _render 会记一条 advice_log，改道到临时目录别碰 data/
-        tmp = tempfile.TemporaryDirectory(prefix="hsai-end-turn-")
-        self.addCleanup(tmp.cleanup)
-        log_path = mock.patch.object(ui_mod, "ADVICE_LOG_JSONL",
-                                     Path(tmp.name) / "advice_log.jsonl")
-        log_path.start()
-        self.addCleanup(log_path.stop)
 
         ai_ready = mock.patch.object(ai_mod, "is_ready", return_value=False)
         ai_ready.start()

@@ -56,7 +56,6 @@ EFFECTS_PENDING_JSONL = DATA_DIR / "effects_pending.jsonl"
 GAMES_DIR = DATA_DIR / "games"
 GAMES_JSONL = DATA_DIR / "games.jsonl"                 # legacy：旧的整体 jsonl
 LAST_REVIEW_JSON = DATA_DIR / "last_review.json"       # 上一局复盘（窗口收起时显示）
-ADVICE_LOG_JSONL = DATA_DIR / "advice_log.jsonl"       # 发出去的每条建议
 
 LESSONS_JSONL = DATA_DIR / "lessons.jsonl"          # AI 总结的教训（带对局标签）
 CASES_JSONL = DATA_DIR / "cases.jsonl"              # 具体局面 → 打法 → 结果

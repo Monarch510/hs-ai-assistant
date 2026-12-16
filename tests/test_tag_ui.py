@@ -7,10 +7,8 @@
 from __future__ import annotations
 
 import copy
-import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from hsai import cards, state
 
@@ -19,7 +17,6 @@ from tests._ui_support import widget_texts as _texts
 
 prepare()                       # 没有 tkinter 就装替身，别整组跳过
 
-import hsai.ui as ui_mod        # noqa: E402  必须在 prepare() 之后
 from hsai.ui import Overlay, _weight_summary  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -109,12 +106,6 @@ class TagWeightRenderTest(unittest.TestCase):
         self.ov._update = lambda *a, **k: None
         self.ov._maybe_ai = lambda *a, **k: None
         self.snap = self.ov.advisor.snapshot(self.state)
-        tmp = tempfile.TemporaryDirectory(prefix="hsai-tag-ui-")
-        self.addCleanup(tmp.cleanup)
-        patcher = mock.patch.object(ui_mod, "ADVICE_LOG_JSONL",
-                                    Path(tmp.name) / "advice_log.jsonl")
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
         try:

@@ -40,7 +40,6 @@ class _Case(unittest.TestCase):
         self.db = cards.load()
         patches = [
             mock.patch.object(ui_mod, "STATE_PATH", Path(tmp.name) / "window.json"),
-            mock.patch.object(ui_mod, "ADVICE_LOG_JSONL", Path(tmp.name) / "advice.jsonl"),
             mock.patch.object(ui_mod.logutil, "log"),
             mock.patch.object(ui_mod.ai_mod, "is_ready", return_value=False),
         ]

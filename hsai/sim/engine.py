@@ -213,6 +213,7 @@ def match(
     mulligan_weights: dict[str, float] | None = None,
     do_mulligan: bool = True,
     seed: int = 0,
+    max_turns: int = 50,
 ) -> dict[str, Any]:
     """两个卡组打 N 局，返回胜率统计。"""
     rng = random.Random(seed)
@@ -226,6 +227,7 @@ def match(
             weights_a=weights_a, weights_b=weights_b,
             mulligan_weights=mulligan_weights, do_mulligan=do_mulligan,
             seed=seed + g, class_a=arch_a.card_class, class_b=arch_b.card_class,
+            max_turns=max_turns,
         )
         if out.winner is None:
             draws += 1

@@ -30,7 +30,7 @@ from . import cards as cards_mod
 from .cards import CardDB
 from .live import SourceManager
 from .paths import (
-    ADVICE_LOG_JSONL, DATA_DIR, EFFECTS_PENDING_JSONL,
+    DATA_DIR, EFFECTS_PENDING_JSONL,
     LAST_REVIEW_JSON, WINDOW_JSON,
 )
 from .state import GameState
@@ -725,7 +725,7 @@ class Overlay(AiWorkers, ReviewPanel, Widgets, Renderer):
     def _signature(self, snap: dict[str, Any]) -> tuple:
         """只放「渲染真读的字段」：漏了面板停在旧值，多了抖动白重绘。
 
-        end_turn_seq / review / mana 只在 advice_log 与 AI prompt 里用，
+        end_turn_seq / review / mana 只在 AI prompt 里用，
         _render 的 _advice_sig 仍读它们，这里摘掉不影响建议作废。
         """
         pred = snap.get("prediction") or {}

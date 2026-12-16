@@ -700,10 +700,10 @@ class CliContractTest(unittest.TestCase):
         self.assertTrue(seen[0].check)
 
     def test_max_turns_help_is_honest(self):
-        """--max-turns 只在 --trace 下生效，帮助文本必须说清楚。"""
+        """--max-turns 统计与 --trace 都生效，帮助文本必须说清楚。"""
         code, out = self._help(["sim", "--help"])
         self.assertEqual(code, 0)
-        self.assertIn("仅 --trace 生效", out)
+        self.assertIn("都生效", out)
 
 
 class CardLoadDegradeTest(unittest.TestCase):
